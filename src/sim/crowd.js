@@ -22,7 +22,9 @@ export class Crowd {
     this.rig = rig; this.n = n; this.rag = new Ragdolls(n); this.Q = new Float32Array(n*NB*4); this.JP = new Float32Array(n*NB*3); this.E = new Float32Array(n*NB*3); this.RQ = new Float32Array(n*NB*4); this.men = [];
     this.align = rig.variants.map(m => makeAlign(m.joints)); this.grid = new Map(); this.reset();
   }
-  reset(diff = DIFFICULTY.normal) {
+  // stage: a level from LEVELS in rules.js, or nothing for the clearing (everyone in a loose ring round the middle)
+  reset(diff = DIFFICULTY.normal, stage = null) {
+    this.stage = stage?.door ? stage : null;
     const K = this.K, nv = this.rig.variants.length, cap = K.captain >= 0 && K.captain < nv ? K.captain : -1, pool = [...Array(nv).keys()].filter(v => v !== cap);
     const names = makeNames(this.n, this.kind), roles = assignRoles(this.n); this.men = []; this.t = this.t0 = 0; this.launch = 0; this.strikeT = 0; this.left = this.n; this.climbers = 0; this.attacking = 0; this.mob = new Mob(diff); this.seat = Array(SEATS.length).fill(-1); this.E.fill(0);
     this.squads = []; this.heldSeen = null; this.tugT = 0; this.feints = 0; this.coop = { calls: 0, rescuers: 0, orders: 0, rushes: 0, rushMen: 0, leaderless: 0, decoys: 0, boosts: 0, boosted: 0, blows: 0, behind: 0 };
@@ -31,6 +33,7 @@ export class Crowd {
       const m = { i, variant, scale, name: names[i], mind: new Mind(roles[i]), x: sin(a)*r, z: cos(a)*r, yaw: a + PI, vx: 0, vz: 0, state: 'ring', clip: 'idle', seed: random(), phase: rnd(6.28), act: 0, hp: MEN.toughness[roles[i]] * K.tough, timer: rnd(1, 5), ringR: rnd(...MEN.ring), ringA: rnd(-.25, .25), y: 0, up: 0, cx: 0, cy: 1, cz: 0, ph: J[0][1] * scale, last: 'punch', hidden: false, seatId: -1, hitT: 0, jaw: 0, sp: 0 };
       m.first = firstName(m.name); m.orderT = lerp(...COOP.captain.every, m.seed); this.men.push(m); this.rag.leave(i); this.rag.setup(i, J, scale, K.rag);
     }
+    if (this.stage) this.placeOn(this.stage);
   }
   alive(m) { return m.state !== 'ko'; }
   standing(m) { const s = m.state; return s !== 'ko' && s !== 'rag' && s !== 'held' && s !== 'climb'; }
@@ -152,11 +155,23 @@ export class Crowd {
     if (m.climber) { if (random() < COOP.boost.chance) this.askBoost(m, g, ev); } else if (c.act === 'flank' && random() < COOP.decoy.lone) this.askDecoy(m, g, ev); return p;
   }
   go(m, tx, tz, sp, dt, face) { const dx = tx-m.x, dz = tz-m.z, d = hypot(dx, dz), s = min(sp * this.K.pace, d*3); m.vx = damp(m.vx, d > .05 ? dx/d*s : 0, 7, dt); m.vz = damp(m.vz, d > .05 ? dz/d*s : 0, 7, dt); m.x += m.vx*dt; m.z += m.vz*dt; const v = hypot(m.vx, m.vz), ty = face ?? (v > .4 ? atan2(m.vx, m.vz) : m.yaw); m.yaw += wrap(ty-m.yaw) * min(1, 9*dt); m.sp = v; m.phase += v * dt * (v > 2.6 ? 3.1 : 4.2) * this.K.stride; return d; }
+  // a level with a door: the crowd starts in a box between him and it, and the keepers take posts in an arc in front of it
+  placeOn(S) { const D = S.door, k = min(S.keepers, this.n), step = this.n / max(1, k);
+    for (const m of this.men) { m.x = rnd(...S.spawn.x); m.z = rnd(...S.spawn.z); m.post = null; }
+    for (let j = 0; j < k; j++) { const m = this.men[Math.floor(j * step)], a = PI + (j / max(1, k - 1) - .5) * 2.4 + rnd(-.1, .1), r = rnd(...S.keepAt);
+      m.post = { x: D.x + sin(a) * r, z: D.z + cos(a) * r }; m.x = m.post.x; m.z = m.post.z; }
+    for (const m of this.men) m.yaw = atan2(-m.x, -15 - m.z); }
+  // keepers hold the door until he comes close to it
+  guarding(m, g) { const S = this.stage; return !!(S && m.post && hypot(g.x - S.door.x, g.z - S.door.z) > S.keepWake); }
+  // how many are standing in the doorway
+  inDoorway() { const S = this.stage; if (!S) return 0; let n = 0; for (const m of this.men) if (this.standing(m) && hypot(m.x - S.door.x, m.z - S.door.z) < S.door.clear) n++; return n; }
   think(m, dt, t, g, ev, mode) {
     const dx = g.x-m.x, dz = g.z-m.z, d = hypot(dx, dz) + 1e-4, face = atan2(dx, dz), M = m.mind; m.timer -= dt; m.jaw = max(0, m.jaw-dt);
     if (mode === 'lost') { this.go(m, m.x, m.z, 0, dt, face); m.clip = 'cheer'; return; }
-    if (mode === 'play') this.ponder(m, dt, d, g, ev);
-    if (m.state === 'ring') { // hold the circle: shaken men stand further back, and plans can spread everyone out
+    const keep = this.guarding(m, g);
+    if (mode === 'play' && !keep) this.ponder(m, dt, d, g, ev);
+    if (m.state === 'ring' && keep) { this.go(m, m.post.x, m.post.z, 2.3, dt, face); m.clip = m.sp > .5 ? 'walk' : m.seed < .5 ? 'guard' : 'idle'; }
+    else if (m.state === 'ring') { // hold the circle: shaken men stand further back, and plans can spread everyone out
       const a = atan2(-dx, -dz) + m.ringA*.15 + sin(t*.2+m.seed*50)*.05, r = min(17, m.ringR + this.mob.spread * (.4 + m.seed) + (1 - M.morale) * 2 - 1), close = d < 4; this.go(m, g.x + sin(a)*r, g.z + cos(a)*r, close ? 4.6 : 2.3, dt, close ? undefined : face);
       m.clip = m.sp > 3 ? 'run' : m.sp > .5 ? 'walk' : mode !== 'play' ? (m.seed < .5 ? 'idle' : 'guard') : M.want === 'taunt' ? 'taunt' : M.morale > .5 ? 'guard' : 'idle';
       if (d < MEN.crowded && mode === 'play' && M.morale > .3) { m.climber = false; this.set(m, 'charge', 2, 'had no choice'); } }

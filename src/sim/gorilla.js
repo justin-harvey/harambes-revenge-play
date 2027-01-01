@@ -24,7 +24,7 @@ export class Gorilla {
     this.handHome = this.rest[B.handL].slice(); this.footHome = this.rest[B.footL].slice();
     this.lim = [this.handHome.slice(), mir(this.handHome, -1), this.footHome.slice(), mir(this.footHome, -1)]; this.fol = [0, 0]; this.hpitch = [0, 0]; this.fpitch = [0, 0]; this.gait = null; this.reset();
   }
-  reset() { this.hpitch = [0, 0]; this.fpitch = [0, 0]; this.gait = null; Object.assign(this, { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, phase: 0, hp: GORILLA.hp, stam: GORILLA.stamina, act: null, at: 0, side: 1, holding: null, speed: 0, air: false, hurt: 0, roarCd: 0, shakeCd: 0, dead: false, t: 0, load: 0, hitSet: new Set(), lookYaw: 0, running: false, tired: false, deadT: 0, aimed: 0 }); }
+  reset() { this.hpitch = [0, 0]; this.fpitch = [0, 0]; this.gait = null; Object.assign(this, { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, phase: 0, hp: GORILLA.hp, stam: GORILLA.stamina, act: null, at: 0, side: 1, holding: null, speed: 0, air: false, hurt: 0, roarCd: 0, shakeCd: 0, dead: false, t: 0, load: 0, hitSet: new Set(), grip: 1, lookYaw: 0, running: false, tired: false, deadT: 0, aimed: 0 }); }
   start(name) { this.act = name; this.at = 0; this.hitSet.clear(); this.fired = false; }
   busy() { return this.act && !(this.act === 'punch' && this.at > .38) && !(this.act === 'grab' && this.at > .34) && !(this.act === 'land' && this.at > .28); }
 
@@ -34,7 +34,7 @@ export class Gorilla {
     const a = this.act, rooted = this.dead || a === 'roar' || a === 'shake' || a === 'land' || a === 'eat'; let mx = input.mx, mz = input.mz; const want = hypot(mx, mz);
     const run = input.run && want > .1 && this.stam > 0 && !rooted && !this.tired; this.stam = clamp(this.stam + (run ? -GORILLA.sprintCost : GORILLA.staminaRegen) * dt, 0, GORILLA.stamina); if (this.stam <= 0) this.tired = true; if (this.stam > GORILLA.recoverAt) this.tired = false; this.running = run;
     const top = moveSpeed(run, this.load, a);
-    if (!this.air) { const k = rooted ? 9 : 7, tx = rooted ? 0 : mx * top, tz = rooted ? 0 : mz * top; this.vx = damp(this.vx, tx, k, dt); this.vz = damp(this.vz, tz, k, dt); }
+    if (!this.air) { const k = (rooted ? 9 : 7) * this.grip, tx = rooted ? 0 : mx * top, tz = rooted ? 0 : mz * top; this.vx = damp(this.vx, tx, k, dt); this.vz = damp(this.vz, tz, k, dt); }
     else { this.vy -= 21 * dt; this.y += this.vy * dt; if (this.y <= 0) { this.y = 0; this.air = false; this.vx *= .2; this.vz *= .2; this.start('land'); ev.slam(); } }
     this.x += this.vx * dt; this.z += this.vz * dt; const R = hypot(this.x, this.z), LIM = MATCH.arena; if (R > LIM) { this.x *= LIM / R; this.z *= LIM / R; }
     this.speed = hypot(this.vx, this.vz); const attacking = a === 'punch' || a === 'club' || a === 'grab' || a === 'throw';

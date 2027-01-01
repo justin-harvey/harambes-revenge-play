@@ -90,7 +90,7 @@ export const rank = score => RANKS.reduce((r, [min, name]) => score >= min ? nam
 // ---- Stream D: modes ----
 // classic: the game above, untouched. daily: one crowd per UTC day, always on Normal, so results compare.
 // endless: he starts against a smaller crowd and reinforcements keep coming; only his knockout ends it.
-export const MODES = { classic: { label: 'Classic' }, daily: { label: 'Daily crowd', difficulty: 'normal', rivals: false }, endless: { label: 'Endless' } };
+export const MODES = { classic: { label: 'Classic', levels: true }, daily: { label: 'Daily crowd', difficulty: 'normal', rivals: false }, endless: { label: 'Endless' } };
 export const ENDLESS = {
   start: 40, maxAlive: 60,                   // men standing at the bell, and never more than this at once (the meshes hold 100)
   size: 10, grow: 2,                         // reinforcement n brings size + grow * (n - 1) men, if there is room
@@ -151,3 +151,21 @@ export const CROWDS = {
     // per metre of head height. bulk and limb scale a man's body-to-body and joint-limit distances, also per metre of head height
     rag: { rad: [.19, .15, .09, .035, .035, .035, .035], head: .05, bulk: 1.6, limb: .62 } },
 };
+
+// Levels. Classic is a run of them: win one and the next begins (MODES[kind].levels). Daily and endless are level 1 only.
+// Level 2: he climbs out of his exhibit and drops into the penguin glacier next door, and has to get out of the staff door.
+//   start, drop: where he lands (x, z) and from how high (m); he faces the door
+//   door: where it is (x, z); he is out when he is within reach of it and no penguin is standing within clear of it
+//   spawn: the box (x range, z range) the crowd starts in, between him and the door
+//   keepers: how many stand guard round the door, between keepAt[0] and keepAt[1] metres from it; they only come off their
+//   posts when he is within keepWake of the door
+//   hpFloor: he arrives with at least this much health, whatever the last level left him
+//   grip: how well he holds the ground, times the clearing's (ice: he takes longer to get going, stop and turn)
+export const LEVELS = [
+  null,
+  { id: 'exhibit', label: 'The exhibit', crowd: 'men', next: 2 },
+  { id: 'glacier', label: 'The penguin glacier', card: 'He climbed out of his exhibit. Nobody had told him what was next door.', crowd: 'penguins', start: [0, -15.5], drop: 8,
+    door: { x: 0, z: 18.6, reach: 2.4, clear: 4.2 }, spawn: { x: [-13, 13], z: [-6, 15] },
+    keepers: 20, keepAt: [1.6, 6], keepWake: 9, hpFloor: 60, grip: .4 },
+];
+export const levelOf = n => LEVELS[n] ? n : 1;

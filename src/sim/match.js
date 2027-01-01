@@ -24,28 +24,38 @@ const cleanRivals = a => (Array.isArray(a) ? a : []).filter(r => r && typeof r.n
 const num = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','), mmss = t => (t / 60 | 0) + ':' + String(t % 60 | 0).padStart(2, '0');
 // one plain-text line to paste anywhere: Harambe's Revenge · Daily 2026-12-31 · Won 1:34 · 82 hp · 24,310 pts · Silverback
 export function resultLine(s) {
-  const C = R.CROWDS[s.crowd] || R.CROWDS.men, p = ["Harambe's Revenge", s.crowd && s.crowd !== 'men' ? 'vs ' + C.label : ''], how = s.won ? ['Won ' + mmss(s.t), Math.round(s.hp) + ' hp'] : ['Lost ' + mmss(s.t), s.left + ' ' + C.word + ' left'];
+  const C = R.CROWDS[s.crowd] || R.CROWDS.men, p = ["Harambe's Revenge", s.level > 1 ? R.LEVELS[s.level]?.label : s.crowd && s.crowd !== 'men' ? 'vs ' + C.label : ''], how = s.won ? [(s.escaped ? 'Escaped ' : 'Won ') + mmss(s.t), Math.round(s.hp) + ' hp'] : ['Lost ' + mmss(s.t), s.left + ' ' + C.word + ' left'];
   if (s.kind === 'endless') p.push('Endless', R.DIFFICULTY[s.difficulty]?.label, 'Wave ' + (s.waves + 1), s.kos + ' flattened', mmss(s.t)); else if (s.kind === 'daily') p.push('Daily ' + s.date, ...how); else p.push(R.DIFFICULTY[s.difficulty]?.label, ...how);
-  p.push(num(s.score) + ' pts', s.rank || R.rank(s.score)); return p.filter(Boolean).join(' · ');
+  p.push(num(s.total || s.score) + ' pts', s.rank || R.rank(s.total || s.score)); return p.filter(Boolean).join(' · ');
 }
 
 export class Match {
-  // gorilla: { joints, matrices }, men: { variants: [{ joints }], matrices, row(i) }: the crowd's pack, whichever kind it is.
-  // crowd: a key of R.CROWDS ('men' or 'penguins'), fixed for the life of the match because the pack is
-  constructor({ gorilla, men, difficulty = 'normal', seed = 1, kind = 'classic', date = '', rivals = [], crowd = 'men' }) {
-    this.hooks = this.makeHooks(); this.fans = []; this.input = { mx: 0, mz: 0, run: false, aim: 0, pitch: 0 }; seedRng(seed); this.g = new Gorilla(gorilla); this.crowd = new Crowd(men, MATCH.men, crowd); this.crowdKind = this.crowd.kind; this.reset({ difficulty, seed, kind, date, rivals });
+  // gorilla: { joints, matrices }. crowds: { men: pack, penguins: pack }, each { variants: [{ joints }], matrices, row(i) }; the
+  // level says which one is in the fight (R.LEVELS). The older form, men: pack with crowd: its kind, still works, and puts
+  // that crowd in the level 1 clearing (the penguin pilot, ?crowd=penguins).
+  constructor({ gorilla, men, crowds = {}, difficulty = 'normal', seed = 1, kind = 'classic', date = '', rivals = [], crowd = 'men', level = 1 }) {
+    this.hooks = this.makeHooks(); this.fans = []; this.input = { mx: 0, mz: 0, run: false, aim: 0, pitch: 0 }; this.packs = { ...(men ? { [crowd]: men } : {}), ...crowds }; this.pilot = men && crowd !== 'men' ? crowd : '';
+    this.crowds = {}; this.carry = { score: 0, kos: 0, t: 0 }; seedRng(seed); this.g = new Gorilla(gorilla); this.reset({ difficulty, seed, kind, date, rivals, level });
   }
+  // the crowd for a kind, built the first time it is needed (its pack must have been given)
+  crowdFor(kind) { if (!this.crowds[kind]) { const p = this.packs[kind]; if (!p) throw new Error('no ' + kind + ' pack was given to the match'); this.crowds[kind] = new Crowd(p, MATCH.men, kind); } return this.crowds[kind]; }
   listen(fn) { this.fans.push(fn); }
   emit(name, data = {}) { for (const f of this.fans) f(name, data); }
-  reset({ difficulty = this.difficulty, seed = this.seed, kind = this.kind, date = this.date, rivals = this.rivalsIn } = {}) {
-    this.kind = R.MODES[kind] ? kind : 'classic'; const K = R.MODES[this.kind], endless = this.kind === 'endless'; this.date = String(date || ''); this.rivalsIn = cleanRivals(rivals); this.rivals = []; this.waveN = 0; this.waveT = 0;
+  reset({ difficulty = this.difficulty, seed = this.seed, kind = this.kind, date = this.date, rivals = this.rivalsIn, level = this.level, carry = null } = {}) {
+    this.kind = R.MODES[kind] ? kind : 'classic'; this.level = R.MODES[this.kind].levels ? R.levelOf(level) : 1; this.L = R.LEVELS[this.level]; this.carry = carry || { score: 0, kos: 0, t: 0 };
+    this.crowd = this.crowdFor(this.level === 1 ? this.pilot || this.L.crowd : this.L.crowd); this.crowdKind = this.crowd.kind; const K = R.MODES[this.kind], endless = this.kind === 'endless'; this.date = String(date || ''); this.rivalsIn = cleanRivals(rivals); this.rivals = []; this.waveN = 0; this.waveT = 0;
     if (K.difficulty) difficulty = K.difficulty; if (this.kind === 'daily') seed = dailySeed(this.date);
-    this.difficulty = R.DIFFICULTY[difficulty] ? difficulty : 'normal'; this.diff = endless ? { ...R.DIFFICULTY[this.difficulty] } : R.DIFFICULTY[this.difficulty]; this.seed = seed; seedRng(seed); this.g.reset(); this.crowd.reset(this.diff);
+    this.difficulty = R.DIFFICULTY[difficulty] ? difficulty : 'normal'; this.diff = endless ? { ...R.DIFFICULTY[this.difficulty] } : R.DIFFICULTY[this.difficulty]; this.seed = seed; seedRng(seed); this.g.reset(); this.crowd.reset(this.diff, this.L); this.arrive();
     if (endless) this.bench(); if (K.rivals !== false && this.crowd.K.rivals) this.placeRivals(); this.rng = rngState();
     this.mode = 'ready'; this.t = 0; this.endT = 0; this.combo = 0; this.comboT = 0; this.want = null; this.wantT = 0; this.rescue = 0; this.wave = ''; this.bananas = []; this.bananaId = 0; this.thinkT = 0; this.lastWhy = ''; 
-    this.stats = { t: 0, kos: 0, how: {}, combo: 0, grabs: 0, thrown: 0, bananas: 0, rescued: 0, hurt: 0, score: 0, won: false, hp: GORILLA.hp,
+    this.doorT = 0; this.stats = { level: this.level, total: 0, escaped: false, t: 0, kos: 0, how: {}, combo: 0, grabs: 0, thrown: 0, bananas: 0, rescued: 0, hurt: 0, score: 0, won: false, hp: GORILLA.hp,
       kind: this.kind, crowd: this.crowdKind, difficulty: this.difficulty, date: this.date, waves: 0, men: this.crowd.left, left: this.crowd.left, rivals: this.rivalsIn.map(r => ({ ...r })), rival: '' };
   }
+  // a level with a drop: he comes in from above, facing the door
+  arrive() { const L = this.L, g = this.g; g.grip = L.grip ?? 1; if (!L.start) return; g.x = L.start[0]; g.z = L.start[1]; g.yaw = atan2(L.door.x - g.x, L.door.z - g.z); g.y = L.drop; g.vy = 0; g.air = true; }
+  // the next level of a run, once this one is won: he keeps his score and at least hpFloor of his health. False if there is none
+  next() { const L = this.L; if (this.mode !== 'won' || !L.next || !R.MODES[this.kind].levels) return false; const s = this.stats, hp = this.g.hp, c = this.carry;
+    this.reset({ level: L.next, seed: this.seed + 1, carry: { score: c.score + s.score, kos: c.kos + s.kos, t: c.t + s.t } }); this.g.hp = max(this.L.hpFloor || 0, hp); return true; }
   // endless: only the first few are in the clearing at the bell; the rest wait offstage as reinforcements
   bench() { const c = this.crowd; for (const m of c.men) if (m.i >= R.ENDLESS.start) { m.state = 'ko'; m.hidden = true; m.x = m.cx = OFFSTAGE; m.z = m.cz = 0; c.left--; } }
   // rivals take the place of a man with the same body, keep their name, and arrive with a little extra nerve
@@ -60,7 +70,7 @@ export class Match {
   revive(m, x, z, name) { const c = this.crowd, i = m.i, role = m.mind.role; c.rag.leave(i); c.E.fill(0, i * NB * 3, (i + 1) * NB * 3);
     Object.assign(m, { name, mind: new Mind(role), x, z, cx: x, cy: 1, cz: z, yaw: atan2(-x, -z), vx: 0, vz: 0, state: 'ring', clip: 'walk', hp: MEN.toughness[role] * c.K.tough, timer: rnd(1, 3), hidden: false, settled: false, flying: false, thrown: false, wasKo: false, bowl: 0, bowled: 0, jaw: 0, act: 0, up: 0, seatId: -1, climber: false, hitT: 0, rival: null, dealt: 0,
       sq: null, mate: null, boostFor: null, boost: null, ready: false, lift: 0 }); c.left++; }   // stream C's teamwork links: a fresh man belongs to no squad or boost
-  start() { this.mode = 'intro'; this.endT = 0; this.g.start('roar'); this.emit('start'); }
+  start() { this.mode = 'intro'; this.endT = 0; if (!this.g.air) this.g.start('roar'); this.emit('start', { level: this.level }); }
   get left() { return this.crowd.left; }
 
   // A button press. Returns '' if the move started, otherwise why not ("busy" presses are remembered for a moment)
@@ -75,7 +85,7 @@ export class Match {
     const outside = rngState(); seedRng(this.rng); this.t += dt; const { g, crowd, input } = this, play = this.mode === 'play';
     if (!play) { this._i ||= { mx: 0, mz: 0, run: false, aim: 0 }; this._i.aim = input.aim; }
     const inp = play ? input : this._i, aim = inp.aim;
-    if (play) { this.stats.t += dt; g.hp = min(GORILLA.hp, g.hp + GORILLA.regen * dt); this.rescue = max(0, this.rescue - MEN.rescueFade * dt); const w = R.waveAt(crowd.t - this.t0)[0]; if (w !== this.wave) { this.wave = w; this.emit('wave', { name: w }); } if (this.kind === 'endless' && (this.waveT -= dt) <= 0) this.reinforce(); }
+    if (play) { this.stats.t += dt; g.hp = min(GORILLA.hp, g.hp + GORILLA.regen * dt); this.rescue = max(0, this.rescue - MEN.rescueFade * dt); const w = R.waveAt(crowd.t - this.t0)[0]; if (w !== this.wave) { this.wave = w; this.emit('wave', { name: w }); } if (this.kind === 'endless' && (this.waveT -= dt) <= 0) this.reinforce(); if (this.L.door) this.atDoor(dt); }
     if (this.wantT > 0) { this.wantT -= dt; if (!g.busy() && !g.air) { this.wantT = 0; this.act(this.want); } }
     // punches lean towards the nearest man you are roughly looking at
     if (g.act === 'punch') { if (g.at < .15) { let b = null, bs = 1e9; for (const m of crowd.men) { if (!crowd.standing(m)) continue; const a = wrap(atan2(m.x - g.x, m.z - g.z) - aim), d = hypot(m.x - g.x, m.z - g.z), s = d + abs(a) * 2; if (d < 3.6 && abs(a) < .9 && s < bs) { bs = s; b = a; } } this.assist = b === null ? aim : aim + b * .8; } inp.aim = this.assist ?? aim; } this.aimed = inp.aim;
@@ -87,7 +97,10 @@ export class Match {
     else if (this.mode === 'won' || this.mode === 'lost') { const p = this.endT; this.endT += dt; if (this.mode === 'won' && p < MATCH.victoryRoar && this.endT >= MATCH.victoryRoar) { g.start('roar'); this.emit('victory'); } if (p < MATCH.endDelay && this.endT >= MATCH.endDelay) this.emit('over', { won: this.mode === 'won' }); }
     this.rng = rngState(); seedRng(outside);
   }
-  finish(won) { const s = this.stats; if (this.mode !== 'play') return; this.mode = won ? 'won' : 'lost'; this.endT = 0; s.won = won; s.hp = max(0, this.g.hp); s.score = R.finalScore(s); s.rank = R.rank(s.score); s.left = this.crowd.left; this.rivalsOut(won); this.emit(won ? 'won' : 'lost', s); }
+  // a door level: he is out when he reaches it and nobody is standing in the doorway
+  atDoor(dt) { const g = this.g, D = this.L.door; this.doorT -= dt; if (g.air || hypot(g.x - D.x, g.z - D.z) > D.reach) return; const n = this.crowd.inDoorway();
+    if (!n) { this.stats.escaped = true; this.emit('escaped'); this.finish(true); } else if (this.doorT <= 0) { this.doorT = 2.5; this.emit('blocked', { count: n }); } }
+  finish(won) { const s = this.stats; if (this.mode !== 'play') return; this.mode = won ? 'won' : 'lost'; this.endT = 0; s.won = won; s.hp = max(0, this.g.hp); s.score = R.finalScore(s); s.total = this.carry.score + s.score; s.rank = R.rank(s.total); s.left = this.crowd.left; this.rivalsOut(won); this.emit(won ? 'won' : 'lost', s); }
   // what the view should remember: beaten rivals retire, survivors hold a bigger grudge, and after a loss the man who hurt him most joins them
   rivalsOut(won) { const s = this.stats; let out = this.rivalsIn.map(r => { const x = this.rivals.find(p => p.name === r.name); return !x ? { ...r } : x.beaten ? null : { ...r, grudge: r.grudge + (won ? 0 : 1) }; }).filter(Boolean);
     if (!won) { let b = null; for (const m of this.crowd.men) if (m.state !== 'ko' && !m.rival && (m.dealt || 0) > (b?.dealt || 0)) b = m; if (b) { s.rival = b.name; out = [{ name: b.name, variant: b.variant, grudge: 1 }, ...out.filter(r => r.name !== b.name)]; } }
@@ -131,6 +144,6 @@ export class Match {
     ko(m, how) { const s = self.stats, left = self.crowd.left; if (self.mode !== 'play') return; s.kos++; s.how[how] = (s.how[how] || 0) + 1; self.combo++; self.comboT = COMBO.time; s.combo = max(s.combo, self.combo); s.score += R.koScore(how, self.combo); self.emit('ko', { man: m, how, line: (L => pick(L[how] || L.punch))(self.crowdKind === 'penguins' ? PENGUIN_KO : KO), left, combo: self.combo });
       if (m.rival && !m.rival.beaten) { m.rival.beaten = true; self.emit('rival', { man: m, grudge: m.rival.grudge, line: RIVAL_DONE[min(m.rival.grudge, RIVAL_DONE.length) - 1], done: true }); }
       if (R.bananaDue(self.kind === 'endless' ? s.kos : MATCH.men - left, left, self.bananas.length)) { const a = rnd(6.28), r = rnd(4, 8), x = self.g.x + sin(a) * r, z = self.g.z + cos(a) * r, k = min(1, 15 / hypot(x, z)), b = { id: ++self.bananaId, x: x * k, z: z * k, t: 0 }; self.bananas.push(b); self.emit('banana', b); }
-      if (left === 0) { if (self.kind === 'endless') self.waveT = min(self.waveT, R.ENDLESS.breather); else self.finish(true); } },
+      if (left === 0) { if (self.kind === 'endless') self.waveT = min(self.waveT, R.ENDLESS.breather); else if (self.L.door) self.emit('cleared'); else self.finish(true); } },
   }; return H; }
 }

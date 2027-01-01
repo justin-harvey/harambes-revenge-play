@@ -229,7 +229,7 @@ export async function buildWorld(scene, q) {
   const wall = new THREE.Mesh(new THREE.CylinderGeometry(36, 36, 26, 40, 1, true).translate(0, 11, 0), new THREE.MeshBasicMaterial({ map: bt, side: THREE.BackSide, fog: false })); group.add(wall);
 
   const sun = new THREE.DirectionalLight(0xfff0cf, 4.2); sun.castShadow = true; sun.shadow.mapSize.set(q.shadow, q.shadow); const sh = sun.shadow.camera; sh.left = sh.bottom = -15; sh.right = sh.top = 15; sh.near = 1; sh.far = 60; sun.shadow.bias = -.0006; sun.shadow.normalBias = .035; sun.shadow.intensity = .88; scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0xcfe3b8, 0x3a2b18, .55)); scene.fog = new THREE.Fog(0x5a764e, 20, 74); scene.background = new THREE.Color(0x9fb886);
+  const hemi = new THREE.HemisphereLight(0xcfe3b8, 0x3a2b18, .55), fog = new THREE.Fog(0x5a764e, 20, 74), skyCol = new THREE.Color(0x9fb886); scene.add(hemi); scene.fog = fog; scene.background = skyCol;
   return {
     time,
     push: pushU,
@@ -246,5 +246,8 @@ export async function buildWorld(scene, q) {
     normalAt(x, z, out) { return field.normalAt(x, z, out); },
     stamp(x, z, r, a = .5) { field.stamp(x, z, r, a); },
     clear() { field.clear(); },
+    mudAt, wetAt,
+    // level 2 swaps this world out for the glacier (glacier.js has the same interface)
+    show(on) { group.visible = sun.visible = hemi.visible = on; if (on) { scene.fog = fog; scene.background = skyCol; } },
   };
 }

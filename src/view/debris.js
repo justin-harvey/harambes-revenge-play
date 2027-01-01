@@ -4,6 +4,8 @@ import { clamp, lerp, vrnd as rnd } from '../sim/math.js';
 
 const { sin, cos, hypot, max, min, sqrt, exp, PI } = Math;
 
+// the glacier: packed snow, dirty snow, clear ice, grey slush
+const SNOW_PAL = [[0.62, 0.68, 0.76], [0.86, 0.90, 0.95], [0.70, 0.82, 0.92], [0.76, 0.80, 0.86]];
 const CLOD_PAL = [
   [0.14, 0.088, 0.052], // wet dark mud
   [0.24, 0.16, 0.095],  // rich brown loam
@@ -140,7 +142,7 @@ class Pool {
 
 export class Debris {
   constructor(scene, world, q, { onBounce } = {}) {
-    this.world = world;
+    this.world = world; this.pal = CLOD_PAL; this.snow = false;
     this.onBounce = onBounce;
     this.clodCap = q.clods || 520;
     this.tuftCap = q.tufts || 96;
@@ -177,6 +179,9 @@ export class Debris {
 
     this.clear();
   }
+
+  // follow the stage: its ground for bounces, and snow or mud for colour
+  useWorld(world) { this.world = world; this.snow = !!world.snow; this.pal = this.snow ? SNOW_PAL : CLOD_PAL; this.clear(); }
 
   _writeHidden(pool, i) {
     this._m4.makeScale(0, 0, 0);
@@ -217,7 +222,7 @@ export class Debris {
       p.life[i] = 999;
       p.maxLife[i] = 999;
       p.state[i] = 3;
-      this._c.setHSL(0.07, R(0.28, 0.42), R(0.14, 0.30));
+      if (this.snow) this._c.setHSL(0.58, R(0.10, 0.22), R(0.78, 0.90)); else this._c.setHSL(0.07, R(0.28, 0.42), R(0.14, 0.30));
       p.mesh.setColorAt(i, this._c);
       this._writeMatrix(p, i, 1);
     }
@@ -251,19 +256,19 @@ export class Debris {
     const roll = rnd();
     let pal;
     if (wet > 0.3 && roll < 0.6) {
-      pal = CLOD_PAL[0];
+      pal = this.pal[0];
       p.rest[i] = 0.14;
       p.wet[i] = max(0.5, wet);
     } else if (roll < 0.18) {
-      pal = CLOD_PAL[3]; // pebble
+      pal = this.pal[3]; // pebble
       p.rest[i] = 0.46;
       p.wet[i] = 0.05;
     } else if (roll < 0.55 || mud > 0.65) {
-      pal = CLOD_PAL[1]; // rich loam
+      pal = this.pal[1]; // rich loam
       p.rest[i] = 0.28;
       p.wet[i] = wet * 0.6;
     } else {
-      pal = CLOD_PAL[2]; // dry clay
+      pal = this.pal[2]; // dry clay
       p.rest[i] = 0.32;
       p.wet[i] = 0.1;
     }
