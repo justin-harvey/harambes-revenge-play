@@ -23,6 +23,27 @@ export const CLIPS = {
   cheer(E, t, m) { const b = abs(sin(t*6+m.seed*6)); torso(E, 0, -.05, -.1, -.25, sin(t*2+m.seed*5)*.3); s(E, B.jaw, .35); arm(E, 1, 2.7+b*.2, .35, .4-b*.3); arm(E, 0, 2.7+b*.2, .35, .4-b*.3); leg(E, 1, b*.25, .1, b*.5); leg(E, 0, b*.25, .1, b*.5); },
   taunt(E, t, m) { const b = sin(t*9); torso(E, .02, .05, .05, -.15, -.2); E[B.head*3+1] = sin(t*5)*.25; s(E, B.jaw, .2+b*.15); arm(E, 1, .3, .25, .5); arm(E, 0, 1.35, .25, .5+abs(b)*.8); leg(E, 1, .15, .12, .15); leg(E, 0, -.1, .12, .1); },
 };
+// The penguin pilot (rules.js CROWDS.penguins). Same 18 bones: the arms are flippers (uarm, farm, hand along the flipper),
+// and the legs are short. Each clip takes the place of the man's clip of the same name, plus slide: the belly toboggan they charge in.
+const flip = (E, L, f, o, bend = 0) => arm(E, L, f, o, bend);
+export const PENGUIN_CLIPS = {
+  idle(E, t, m) { const b = sin(t*2.4+m.seed*6); torso(E, .02, .02, .03+b*.01, .06, 0, sin(t*.8+m.seed*9)*.05); E[B.head*3+1] = sin(t*.55+m.seed*20)*.55; flip(E, 1, .04, .12+b*.02); flip(E, 0, .04, .12-b*.02); leg(E, 1, .02, .05, .04); leg(E, 0, -.02, .05, .04); },
+  guard(E, t, m) { const b = sin(t*7+m.seed*6); torso(E, .14, .06, .06, -.12, 0, b*.04); flip(E, 1, .45, .62+b*.1, .1); flip(E, 0, .45, .62-b*.1, .1); leg(E, 1, .12, .12, .2); leg(E, 0, -.08, .12, .2); },
+  walk(E, t, m) { const p = m.phase, a = sin(p); torso(E, .04, .02, .03, .05+sin(p*2)*.04, a*.1, a*.17); flip(E, 1, .05, .34+abs(a)*.1); flip(E, 0, .05, .34+abs(a)*.1); leg(E, 1, a*.35, .03, max(0, -cos(p))*.5); leg(E, 0, -a*.35, .03, max(0, cos(p))*.5); },
+  run(E, t, m) { const p = m.phase, a = sin(p), f = sin(p*2)*.25; torso(E, .16, .04, .04, -.12, a*.12, a*.22); flip(E, 1, -.35+f, .78+f); flip(E, 0, -.35-f, .78-f); leg(E, 1, a*.5+.1, .03, max(0, -cos(p))*.7); leg(E, 0, -a*.5+.1, .03, max(0, cos(p))*.7); },
+  slide(E, t, m) { const p = m.phase, a = sin(p), w = sin(t*11+m.seed*9); torso(E, 1.42, .05, .04, -.75, a*.05, w*.05); s(E, B.neck, -.45); flip(E, 1, -.25+w*.35, .6+w*.1); flip(E, 0, -.25-w*.35, .6-w*.1); leg(E, 1, -.35+a*.45, .06, .25); leg(E, 0, -.35-a*.45, .06, .25); },
+  flee(E, t, m) { CLIPS_P_RUN(E, t, m); const w = t*19+m.seed*9; s(E, B.head, -.35, sin(w*.3)*.5); flip(E, 1, .9+sin(w)*.7, 1.25+cos(w)*.2); flip(E, 0, .9+sin(w+2)*.7, 1.25+cos(w+2)*.2); },
+  cower(E, t, m) { const w = sin(t*26+m.seed*9)*.03; torso(E, .28+w, .2, .2, .65+w); flip(E, 1, .7, -.08, .3); flip(E, 0, .7, -.08, .3); leg(E, 1, .9, .1, 1.5); leg(E, 0, .85, .1, 1.45); },
+  punch(E, t, m) { const k = m.act, w = k < .4 ? k/.4 : 0, h = hit(k, .4, .6); torso(E, .15+h*.2, .05, .06+h*.06, -.1, -.5-w*.3+h*.95, h*.08); E[B.head*3+1] = .4+w*.4-h*1.1; flip(E, 1, .1, .55); flip(E, 0, -1.1*w+h*1.5+.1, .95-h*.6+w*.2, .1); leg(E, 1, .25+h*.15, .06, .25); leg(E, 0, -.15, .06, .2); },
+  kick(E, t, m) { const k = m.act, w = k < .4 ? k/.4 : 0, h = hit(k, .4, .62); torso(E, .18-w*.15+h*.62, .04, .06+h*.12, -.45*w+h*.35); s(E, B.neck, -.35*w+h*.55); flip(E, 1, -.55, .65+h*.2); flip(E, 0, -.55, .65+h*.2); leg(E, 1, .1+h*.25, .06, .2); leg(E, 0, -.1, .06, .15); },
+  climb(E, t, m) { const w = sin(t*10+m.seed*9); torso(E, .15, .08, .06, -.25, w*.12); flip(E, 1, 1.25+w*.5, .8); flip(E, 0, 1.25-w*.5, .8); leg(E, 1, .8+w*.4, .3, .6); leg(E, 0, .8-w*.4, .3, .6); },
+  jump(E) { torso(E, .22, .06, .04, -.35); flip(E, 1, .3, 1.4); flip(E, 0, .3, 1.4); leg(E, 1, .6, .1, .9); leg(E, 0, .5, .1, .8); },
+  cheer(E, t, m) { const b = abs(sin(t*9+m.seed*6)); torso(E, -.04, -.04, -.05, -.4, sin(t*2+m.seed*5)*.25); flip(E, 1, .15, .35+b*1.15); flip(E, 0, .15, .35+b*1.15); leg(E, 1, b*.2, .06, b*.4); leg(E, 0, b*.2, .06, b*.4); },
+  taunt(E, t, m) { const b = sin(t*9); torso(E, -.06, -.08, -.12, -.55); s(E, B.neck, -.3); E[B.head*3+1] = sin(t*5)*.2; flip(E, 1, -.6, .5+abs(b)*.35); flip(E, 0, -.6, .5+abs(b)*.35); leg(E, 1, .06, .08, .06); leg(E, 0, -.04, .08, .05); },
+};
+const CLIPS_P_RUN = PENGUIN_CLIPS.run;
+CLIPS.slide = CLIPS.run;   // a man never slides; if he is ever asked to, he runs
+export const CLIPSETS = { men: CLIPS, penguins: PENGUIN_CLIPS };
 // every limb bone gets a fixed pre-rotation so that "identity" means hanging straight down
 export function makeAlign(J) {
   const A = new Float32Array(NB*4), t = new Float32Array(4); for (let b = 0; b < NB; b++) A[b*4+3] = 1;

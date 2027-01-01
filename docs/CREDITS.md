@@ -11,4 +11,5 @@ Full texts are in `docs/licenses/`.
 | Fonts | Anton, Barlow Condensed | OFL |
 | 3D library | three.js r0.188, minified with esbuild 0.25 (`npx esbuild@0.25.0 build/three.core.js --minify --format=esm --target=es2020`, same for three.module.js; the licence header is kept) | MIT |
 | Gorilla base body mesh and photoscan texture | "Silverback Gorilla Figurine" by `tyjajack` (Sketchfab / Objaverse), modified with snarling expression, fangs, rig & fur shells | CC BY 4.0 |
+| Penguins (penguin pilot, `assets/penguins.*`) | Animals: made by Justin Harvey for GaT-prep (`justin-harvey/GaT-prep`, `orbit-lab/animals`), used with permission, converted by `tools/animals.mjs` | By permission of the author |
 | Gorilla animation, ragdolls, rules, AI | Made for this game | |

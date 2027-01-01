@@ -19,9 +19,14 @@ export class Ragdolls {
     this.len = new Float32Array(n * LINK.length); this.min = new Float32Array(n * MINS.length);
     this.on = new Uint8Array(n); this.sleep = new Float32Array(n); this.pin = new Int8Array(n).fill(-1);
     this.pinPos = new Float32Array(n * 3); this.maxHit = new Float32Array(n); this.cells = new Map(); this.live = [];
+    this.rad = new Float64Array(n * NP); this.hu = new Float64Array(n).fill(.10); this.bulk = new Float64Array(n).fill(1); this.limb = new Float64Array(n).fill(1);   // doubles, so a man is exactly the man he was
+    for (let i = 0; i < n; i++) this.rad.set(RAD, i * NP);
   }
-  setup(i, J, s) {
-    const at = a => { const j = J[JOINT[a]]; return a === 4 ? [j[0], j[1] + .10, j[2] + .01] : j; };
+  // body: null for a man; otherwise CROWDS[kind].rag, sized from this body's head height (rules.js)
+  setup(i, J, s, body = null) {
+    if (body) { const h = J[B.head][1] * s, r = body.rad, k = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6]; for (let a = 0; a < NP; a++) this.rad[i*NP+a] = r[k[a]] * h; this.hu[i] = body.head * h / s; this.bulk[i] = body.bulk * h; this.limb[i] = body.limb * h; }
+    else { this.rad.set(RAD, i * NP); this.hu[i] = .10; this.bulk[i] = this.limb[i] = 1; }
+    const hu = this.hu[i], at = a => { const j = J[JOINT[a]]; return a === 4 ? [j[0], j[1] + hu, j[2] + .01] : j; };
     const d = (a, b) => { const A = at(a), C = at(b); return Math.hypot(A[0]-C[0], A[1]-C[1], A[2]-C[2]) * s; };
     LINK.forEach(([a, b], k) => this.len[i*LINK.length+k] = d(a, b));
     MINS.forEach(([a, b, f], k) => this.min[i*MINS.length+k] = d(a, b) * f);
@@ -31,8 +36,8 @@ export class Ragdolls {
     const { p } = this, o = i*NP*3;
     for (let a = 0; a < NP; a++) {
       const j = (jo + JOINT[a]) * 3, k = o + a*3; p[k] = jp[j]; p[k+1] = jp[j+1]; p[k+2] = jp[j+2];
-      if (a === 4) { qrot(v, 0, Q, headQ, 0, .10, .01); p[k] += v[0]; p[k+1] += v[1]; p[k+2] += v[2]; }
-      if (p[k+1] < RAD[a]) p[k+1] = RAD[a];
+      if (a === 4) { qrot(v, 0, Q, headQ, 0, this.hu[i], .01); p[k] += v[0]; p[k+1] += v[1]; p[k+2] += v[2]; }
+      const r = this.rad[i*NP+a]; if (p[k+1] < r) p[k+1] = r;
     }
     this.on[i] = 1; this.pin[i] = -1; this.maxHit[i] = 0; this.kick(i, vx, vy, vz, spin, pitch);
   }
@@ -54,7 +59,7 @@ export class Ragdolls {
   // Deterministic alive limb flailing (no RNG): mode 1 = held struggle, mode 2 = airborne windmill
   flail(i, t, mode) {
     const o = i * NP * 3, pin = this.pin[i], ph = i * 1.73, p = this.p;
-    const s = mode === 1 ? 1.0 : .62;
+    const s = (mode === 1 ? 1.0 : .62) * this.limb[i];
     const wAmp = 9.0 * s * H * H, aAmp = 12.0 * s * H * H;
     const f1 = mode === 1 ? 15.0 : 12.0, f2 = mode === 1 ? 17.5 : 13.5;
     for (let side = 0; side < 2; side++) {
@@ -86,7 +91,7 @@ export class Ragdolls {
       if (!this.on[i]) continue; const o = i*NP*3;
       if (this.asleep(i)) { const x = p[o], z = p[o+2]; let w = false; for (const s of spheres) if (s[1] - s[3] < .5 && (s[0]-x)**2 + (s[2]-z)**2 < (s[3]+.5)**2) w = true; if (!w) continue; this.sleep[i] = .4; }
       live.push(i); let mv = 0;
-      for (let a = 0; a < NP; a++) { const k = o + a*3; const dp = p[k+1] < RAD[a] + .04 ? .986 : .994; let dx = (p[k]-q[k])*dp, dy = (p[k+1]-q[k+1])*dp, dz = (p[k+2]-q[k+2])*dp; const sp = dx*dx + dy*dy + dz*dz;
+      for (let a = 0; a < NP; a++) { const k = o + a*3; const dp = p[k+1] < this.rad[i*NP+a] + .04 ? .986 : .994; let dx = (p[k]-q[k])*dp, dy = (p[k+1]-q[k+1])*dp, dz = (p[k+2]-q[k+2])*dp; const sp = dx*dx + dy*dy + dz*dz;
         if (sp > .25) { const f = .5/Math.sqrt(sp); dx *= f; dy *= f; dz *= f; } mv += sp;
         q[k] = p[k]; q[k+1] = p[k+1]; q[k+2] = p[k+2]; p[k] += dx; p[k+1] += dy + G*H*H; p[k+2] += dz; }
       if (this.pin[i] < 0 && mv / NP < 2.5e-5) this.sleep[i] += H; else this.sleep[i] = Math.max(0, this.sleep[i] - H*2);
@@ -100,9 +105,9 @@ export class Ragdolls {
           p[a] += dx*f*wa; p[a+1] += dy*f*wa; p[a+2] += dz*f*wa; p[b] -= dx*f*wb; p[b+1] -= dy*f*wb; p[b+2] -= dz*f*wb; }
         for (let l = 0; l < M; l++) { const a = o+MINS[l][0]*3, b = o+MINS[l][1]*3, dx = p[b]-p[a], dy = p[b+1]-p[a+1], dz = p[b+2]-p[a+2], d2 = dx*dx+dy*dy+dz*dz, m = min[i*M+l];
           if (d2 < m*m) { const d = Math.sqrt(d2)+1e-6, f = (d-m)/d*.35; p[a] += dx*f; p[a+1] += dy*f; p[a+2] += dz*f; p[b] -= dx*f; p[b+1] -= dy*f; p[b+2] -= dz*f; } }
-        this.hinges(o);
+        this.hinges(o, this.limb[i]);
         if (pin >= 0) { const k = o+pin*3; p[k] = this.pinPos[i*3]; p[k+1] = this.pinPos[i*3+1]; p[k+2] = this.pinPos[i*3+2]; }
-        for (let a = 0; a < NP; a++) { const k = o+a*3, r = RAD[a];
+        for (let a = 0; a < NP; a++) { const k = o+a*3, r = this.rad[i*NP+a];
           if (p[k+1] < r) {
             const hit = (q[k+1]-p[k+1])*60;
             if (it === 0 && a < 5 && hit > this.maxHit[i]) this.maxHit[i] = hit;
@@ -124,7 +129,7 @@ export class Ragdolls {
   }
   // torso-vs-torso & head-vs-shoulder spheres with momentum transfer: makes weightier piles
   pair(i, j) {
-    const { p, q } = this, a = i*NP*3, b = j*NP*3, R = .28;
+    const { p, q } = this, a = i*NP*3, b = j*NP*3, z = (this.bulk[i] + this.bulk[j]) * .5, R = .28 * z;
     for (let s = 0; s < 2; s++) for (let t = 0; t < 2; t++) {
       const k = a+s*6, l = b+t*6;
       const dx = (p[l]+p[l+3]-p[k]-p[k+3])*.5, dy = (p[l+1]+p[l+4]-p[k+1]-p[k+4])*.5, dz = (p[l+2]+p[l+5]-p[k+2]-p[k+5])*.5;
@@ -143,7 +148,7 @@ export class Ragdolls {
       }
     }
     // head vs shoulder midpoint clearance
-    const Rh = .22;
+    const Rh = .22 * z;
     for (let dir = 0; dir < 2; dir++) {
       const hi = dir ? b+12 : a+12, si = dir ? a+6 : b+6;
       const dx = (p[si]+p[si+3])*.5 - p[hi], dy = (p[si+1]+p[si+4])*.5 - p[hi+1], dz = (p[si+2]+p[si+5])*.5 - p[hi+2];
@@ -156,26 +161,26 @@ export class Ragdolls {
     }
   }
   // knees only fold back, elbows only fold forward, head won't snap back, arms clear chest
-  hinges(o) {
+  hinges(o, L = 1) {
     const p = this.p, xx = p[o]-p[o+3], xy = p[o+1]-p[o+4], xz = p[o+2]-p[o+5], ux = p[o+6]+p[o+9]-p[o]-p[o+3], uy = p[o+7]+p[o+10]-p[o+1]-p[o+4], uz = p[o+8]+p[o+11]-p[o+2]-p[o+5];
     let fx = xy*uz-xz*uy, fy = xz*ux-xx*uz, fz = xx*uy-xy*ux; const l = 1/(Math.hypot(fx, fy, fz)+1e-6); fx *= l; fy *= l; fz *= l;
     const mid = (k, a, c) => (p[k]-(p[a]+p[c])*.5)*fx + (p[k+1]-(p[a+1]+p[c+1])*.5)*fy + (p[k+2]-(p[a+2]+p[c+2])*.5)*fz;
     const push = (k, d) => { p[k] += fx*d; p[k+1] += fy*d; p[k+2] += fz*d; };
     for (let s = 0; s < 2; s++) { const h = o+s*3, k = o+27+s*3, a = o+33+s*3, S = o+6+s*3, e = o+15+s*3, w = o+21+s*3;
-      let d = mid(k, h, a); if (d < .01) { d = (.01-d)*.35; push(k, d); push(a, -d); }
-      d = mid(k, h, h); if (d < -.14) push(k, (-.14-d)*.5);
-      d = mid(e, S, w); if (d > -.005) { d = (-.005-d)*.3; push(e, d); push(w, -d); } }
+      let d = mid(k, h, a); if (d < .01*L) { d = (.01*L-d)*.35; push(k, d); push(a, -d); }
+      d = mid(k, h, h); if (d < -.14*L) push(k, (-.14*L-d)*.5);
+      d = mid(e, S, w); if (d > -.005*L) { d = (-.005*L-d)*.3; push(e, d); push(w, -d); } }
     // Head/neck anti-hyperextension
     const ul = 1/(Math.hypot(ux, uy, uz)+1e-6), tx = ux*ul, ty = uy*ul, tz = uz*ul;
     const sx = (p[o+6]+p[o+9])*.5, sy = (p[o+7]+p[o+10])*.5, sz = (p[o+8]+p[o+11])*.5;
     const h = o+12, hdx = p[h]-sx, hdy = p[h+1]-sy, hdz = p[h+2]-sz;
     const hUp = hdx*tx + hdy*ty + hdz*tz;
-    if (hUp < .08) { const c = (.08-hUp)*.45; p[h] += tx*c; p[h+1] += ty*c; p[h+2] += tz*c; }
+    if (hUp < .08*L) { const c = (.08*L-hUp)*.45; p[h] += tx*c; p[h+1] += ty*c; p[h+2] += tz*c; }
     const hFwd = hdx*fx + hdy*fy + hdz*fz;
-    if (hFwd < -.14) { push(h, (-.14-hFwd)*.45); }
+    if (hFwd < -.14*L) { push(h, (-.14*L-hFwd)*.45); }
     // Arm-vs-torso clearance so elbows & wrists splay outside the chest
     const cx = sx*.65 + (p[o]+p[o+3])*.175, cy = sy*.65 + (p[o+1]+p[o+4])*.175, cz = sz*.65 + (p[o+2]+p[o+5])*.175;
-    const rc = .20, rc2 = rc*rc;
+    const rc = .20 * L, rc2 = rc*rc;
     for (const a of [5, 6, 7, 8]) {
       const k = o + a*3, dx = p[k]-cx, dy = p[k+1]-cy, dz = p[k+2]-cz, d2 = dx*dx+dy*dy+dz*dz;
       if (d2 < rc2 && d2 > 1e-8) { const d = Math.sqrt(d2), f = (rc-d)/d*.45; p[k] += dx*f; p[k+1] += dy*f; p[k+2] += dz*f; }

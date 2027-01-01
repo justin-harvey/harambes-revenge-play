@@ -130,3 +130,17 @@ export const COOP = {
   // seats: which seats he prefers (upper back and shoulders first). jump, arc: his flight takes this many seconds and goes this much higher than a plain jump's .5 m
 };
 MEN.tug = COOP.rescue.tug;   // hp off the gorilla per rescue tug. A new kind of blow: not 'climber', so it counts towards MEN.rescueHits
+
+// ---- Crowd kinds: who the gorilla is up against. men is the game; penguins is the pilot ----
+// docs/RULES.md "Penguins". Only the crowd changes: the gorilla's moves mean the same thing against anyone.
+// scale: body size range. tough: times MEN.toughness. dmg: times their blows (MEN.punch and the rest). fly: times every knock they take.
+// pace: times their walking and running speeds. rush: their charge speed, times MEN.charge. reach: times MEN.swingAt and MEN.reach.
+// stride: steps per metre, times a man's. charge: the clip they charge in (slide = on the belly). belly: metres from the ground to the
+// middle of a sliding body, per metre of head height. captain: the body (pack variant) every captain gets, -1 for none. rivals: named rivals return
+export const CROWDS = {
+  men: { label: '100 men', word: 'men', one: 'man', scale: [.95, 1.06], tough: 1, dmg: 1, fly: 1, pace: 1, rush: 1, reach: 1, stride: 1, charge: 'run', belly: 0, captain: -1, rivals: true, rag: null },
+  penguins: { label: '100 penguins', word: 'penguins', one: 'penguin', scale: [.95, 1.1], tough: 1, dmg: 1.15, fly: 1.1, pace: .9, rush: 1.15, reach: .8, stride: 2.2, charge: 'slide', belly: .2, captain: 4, rivals: false,
+    // ragdoll: particle radii (hips, shoulders, head, elbows, wrists, knees, ankles) and the head particle's lift above the head joint,
+    // per metre of head height. bulk and limb scale a man's body-to-body and joint-limit distances, also per metre of head height
+    rag: { rad: [.19, .15, .09, .035, .035, .035, .035], head: .05, bulk: 1.6, limb: .62 } },
+};

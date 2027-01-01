@@ -6,7 +6,7 @@
 // The view reads positions and bone matrices, and reacts to events. It never changes anything in here.
 import { Gorilla } from './gorilla.js';
 import { Crowd } from './crowd.js';
-import { KO } from './names.js';
+import { KO, PENGUIN_KO } from './names.js';
 import { PLANS, Mind } from './mind.js';
 import { makeNames } from './names.js';
 import { NB } from './skeleton.js';
@@ -24,15 +24,16 @@ const cleanRivals = a => (Array.isArray(a) ? a : []).filter(r => r && typeof r.n
 const num = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','), mmss = t => (t / 60 | 0) + ':' + String(t % 60 | 0).padStart(2, '0');
 // one plain-text line to paste anywhere: Harambe's Revenge · Daily 2026-12-31 · Won 1:34 · 82 hp · 24,310 pts · Silverback
 export function resultLine(s) {
-  const p = ["Harambe's Revenge"], how = s.won ? ['Won ' + mmss(s.t), Math.round(s.hp) + ' hp'] : ['Lost ' + mmss(s.t), s.left + ' men left'];
+  const C = R.CROWDS[s.crowd] || R.CROWDS.men, p = ["Harambe's Revenge", s.crowd && s.crowd !== 'men' ? 'vs ' + C.label : ''], how = s.won ? ['Won ' + mmss(s.t), Math.round(s.hp) + ' hp'] : ['Lost ' + mmss(s.t), s.left + ' ' + C.word + ' left'];
   if (s.kind === 'endless') p.push('Endless', R.DIFFICULTY[s.difficulty]?.label, 'Wave ' + (s.waves + 1), s.kos + ' flattened', mmss(s.t)); else if (s.kind === 'daily') p.push('Daily ' + s.date, ...how); else p.push(R.DIFFICULTY[s.difficulty]?.label, ...how);
   p.push(num(s.score) + ' pts', s.rank || R.rank(s.score)); return p.filter(Boolean).join(' · ');
 }
 
 export class Match {
-  // gorilla: { joints, matrices }, men: { variants: [{ joints }], matrices, row(i) }
-  constructor({ gorilla, men, difficulty = 'normal', seed = 1, kind = 'classic', date = '', rivals = [] }) {
-    this.hooks = this.makeHooks(); this.fans = []; this.input = { mx: 0, mz: 0, run: false, aim: 0, pitch: 0 }; seedRng(seed); this.g = new Gorilla(gorilla); this.crowd = new Crowd(men); this.reset({ difficulty, seed, kind, date, rivals });
+  // gorilla: { joints, matrices }, men: { variants: [{ joints }], matrices, row(i) }: the crowd's pack, whichever kind it is.
+  // crowd: a key of R.CROWDS ('men' or 'penguins'), fixed for the life of the match because the pack is
+  constructor({ gorilla, men, difficulty = 'normal', seed = 1, kind = 'classic', date = '', rivals = [], crowd = 'men' }) {
+    this.hooks = this.makeHooks(); this.fans = []; this.input = { mx: 0, mz: 0, run: false, aim: 0, pitch: 0 }; seedRng(seed); this.g = new Gorilla(gorilla); this.crowd = new Crowd(men, MATCH.men, crowd); this.crowdKind = this.crowd.kind; this.reset({ difficulty, seed, kind, date, rivals });
   }
   listen(fn) { this.fans.push(fn); }
   emit(name, data = {}) { for (const f of this.fans) f(name, data); }
@@ -40,10 +41,10 @@ export class Match {
     this.kind = R.MODES[kind] ? kind : 'classic'; const K = R.MODES[this.kind], endless = this.kind === 'endless'; this.date = String(date || ''); this.rivalsIn = cleanRivals(rivals); this.rivals = []; this.waveN = 0; this.waveT = 0;
     if (K.difficulty) difficulty = K.difficulty; if (this.kind === 'daily') seed = dailySeed(this.date);
     this.difficulty = R.DIFFICULTY[difficulty] ? difficulty : 'normal'; this.diff = endless ? { ...R.DIFFICULTY[this.difficulty] } : R.DIFFICULTY[this.difficulty]; this.seed = seed; seedRng(seed); this.g.reset(); this.crowd.reset(this.diff);
-    if (endless) this.bench(); if (K.rivals !== false) this.placeRivals(); this.rng = rngState();
+    if (endless) this.bench(); if (K.rivals !== false && this.crowd.K.rivals) this.placeRivals(); this.rng = rngState();
     this.mode = 'ready'; this.t = 0; this.endT = 0; this.combo = 0; this.comboT = 0; this.want = null; this.wantT = 0; this.rescue = 0; this.wave = ''; this.bananas = []; this.bananaId = 0; this.thinkT = 0; this.lastWhy = ''; 
     this.stats = { t: 0, kos: 0, how: {}, combo: 0, grabs: 0, thrown: 0, bananas: 0, rescued: 0, hurt: 0, score: 0, won: false, hp: GORILLA.hp,
-      kind: this.kind, difficulty: this.difficulty, date: this.date, waves: 0, men: this.crowd.left, left: this.crowd.left, rivals: this.rivalsIn.map(r => ({ ...r })), rival: '' };
+      kind: this.kind, crowd: this.crowdKind, difficulty: this.difficulty, date: this.date, waves: 0, men: this.crowd.left, left: this.crowd.left, rivals: this.rivalsIn.map(r => ({ ...r })), rival: '' };
   }
   // endless: only the first few are in the clearing at the bell; the rest wait offstage as reinforcements
   bench() { const c = this.crowd; for (const m of c.men) if (m.i >= R.ENDLESS.start) { m.state = 'ko'; m.hidden = true; m.x = m.cx = OFFSTAGE; m.z = m.cz = 0; c.left--; } }
@@ -54,10 +55,10 @@ export class Match {
   reinforce() { const c = this.crowd, g = this.g, E = R.ENDLESS, n = this.waveN + 1, pool = c.men.filter(m => m.state === 'ko' && (m.hidden || !c.rag.on[m.i] || c.rag.asleep(m.i)));
     const k = min(R.endlessSize(n, c.left), pool.length); if (!k) { this.waveT = E.breather; return; } this.waveN = n; this.waveT = R.endlessGap(n + 1);
     const far = m => m.hidden ? 1e9 : hypot(m.cx - g.x, m.cz - g.z); pool.sort((a, b) => far(b) - far(a) || a.i - b.i); const base = R.DIFFICULTY[this.difficulty], k2 = R.endlessRamp(n); this.diff.dmg = base.dmg * k2; this.diff.pressure = base.pressure * k2;
-    const names = makeNames(c.n), a0 = rnd(6.28), came = pool.slice(0, k); came.forEach((m, j) => { const a = a0 + rnd(-E.spread, E.spread); this.revive(m, sin(a) * E.entry, cos(a) * E.entry, names[j]); });
-    this.stats.waves = n; this.stats.men += k; this.emit('reinforce', { wave: n, count: k, men: came, line: REINFORCE[(n - 1) % REINFORCE.length].replace('{n}', k) }); }
+    const names = makeNames(c.n, c.kind), a0 = rnd(6.28), came = pool.slice(0, k); came.forEach((m, j) => { const a = a0 + rnd(-E.spread, E.spread); this.revive(m, sin(a) * E.entry, cos(a) * E.entry, names[j]); });
+    this.stats.waves = n; this.stats.men += k; this.emit('reinforce', { wave: n, count: k, men: came, line: REINFORCE[(n - 1) % REINFORCE.length].replace('{n}', k).replace(/\bmen\b/, c.K.word) }); }
   revive(m, x, z, name) { const c = this.crowd, i = m.i, role = m.mind.role; c.rag.leave(i); c.E.fill(0, i * NB * 3, (i + 1) * NB * 3);
-    Object.assign(m, { name, mind: new Mind(role), x, z, cx: x, cy: 1, cz: z, yaw: atan2(-x, -z), vx: 0, vz: 0, state: 'ring', clip: 'walk', hp: MEN.toughness[role], timer: rnd(1, 3), hidden: false, settled: false, flying: false, thrown: false, wasKo: false, bowl: 0, bowled: 0, jaw: 0, act: 0, up: 0, seatId: -1, climber: false, hitT: 0, rival: null, dealt: 0,
+    Object.assign(m, { name, mind: new Mind(role), x, z, cx: x, cy: 1, cz: z, yaw: atan2(-x, -z), vx: 0, vz: 0, state: 'ring', clip: 'walk', hp: MEN.toughness[role] * c.K.tough, timer: rnd(1, 3), hidden: false, settled: false, flying: false, thrown: false, wasKo: false, bowl: 0, bowled: 0, jaw: 0, act: 0, up: 0, seatId: -1, climber: false, hitT: 0, rival: null, dealt: 0,
       sq: null, mate: null, boostFor: null, boost: null, ready: false, lift: 0 }); c.left++; }   // stream C's teamwork links: a fresh man belongs to no squad or boost
   start() { this.mode = 'intro'; this.endT = 0; this.g.start('roar'); this.emit('start'); }
   get left() { return this.crowd.left; }
@@ -114,7 +115,7 @@ export class Match {
     roar() { const { g, crowd } = self, n = self.mode === 'play' ? crowd.scare(g.x, g.z, MOVES.roar) : 0; self.emit('roar', { scared: n }); },
     shake() { const { g, crowd } = self; let n = 0; for (const m of crowd.men) if (m.state === 'climb') { const a = atan2(m.cx - g.x, m.cz - g.z) + rnd(-.5, .5), s = rnd(7, 12); crowd.hit(m, sin(a) * s, rnd(4, 8), cos(a) * s, MOVES.shake.dmg, 'shake', H, rnd(-12, 12)); m.thrown = true; n++; } self.emit('shake', { men: n }); },
     climb(m) { self.emit('climb', { man: m }); },
-    hurt(m, how) { const { g } = self; if (self.mode !== 'play' || g.dead) return; const d = R.damageToGorilla(MEN[how], g.act, self.diff); g.hp -= d; g.hurt = 1; self.stats.hurt += d; m.dealt = (m.dealt || 0) + d; m.mind.cheer(.06); self.emit('hurt', { man: m, how, damage: d });
+    hurt(m, how) { const { g } = self; if (self.mode !== 'play' || g.dead) return; const d = R.damageToGorilla(MEN[how] * self.crowd.K.dmg, g.act, self.diff); g.hp -= d; g.hurt = 1; self.stats.hurt += d; m.dealt = (m.dealt || 0) + d; m.mind.cheer(.06); self.emit('hurt', { man: m, how, damage: d });
       if (g.hp <= 0) { g.hp = 0; g.dead = true; g.act = null; if (g.holding) H.release(); for (const q of self.crowd.men) if (q.state === 'climb') self.crowd.hit(q, rnd(-3, 3), 3, rnd(-3, 3), 0, 'shake', H); self.finish(false); return; }
       if (g.holding && how !== 'climber' && g.act !== 'throw' && ++self.rescue >= MEN.rescueHits) { const v = g.holding; g.holding = null; self.rescue = 0; self.crowd.drop(v); if (g.act === 'club') g.act = null; self.stats.rescued++; self.emit('rescued', { man: v, by: m }); } },
     trample(m) { self.emit('trample', { man: m }); },
@@ -127,7 +128,7 @@ export class Match {
     coop(name, data) { self.emit(name, data); },   // stream C: crowd.js cooperation events (rescuing, order, rush, leaderless, decoy, boosting, boost), passed straight through
     // the kill feed also reports decisions, but only the funny ones, and not too many
     mind(m, act, why) { if (act === 'hold' || act === 'taunt' || act === 'charge' && random() < .8 || self.thinkT > 0 || why === self.lastWhy) return; self.thinkT = 2.6; self.lastWhy = why; self.emit('thought', { man: m, act, why }); },
-    ko(m, how) { const s = self.stats, left = self.crowd.left; if (self.mode !== 'play') return; s.kos++; s.how[how] = (s.how[how] || 0) + 1; self.combo++; self.comboT = COMBO.time; s.combo = max(s.combo, self.combo); s.score += R.koScore(how, self.combo); self.emit('ko', { man: m, how, line: pick(KO[how] || KO.punch), left, combo: self.combo });
+    ko(m, how) { const s = self.stats, left = self.crowd.left; if (self.mode !== 'play') return; s.kos++; s.how[how] = (s.how[how] || 0) + 1; self.combo++; self.comboT = COMBO.time; s.combo = max(s.combo, self.combo); s.score += R.koScore(how, self.combo); self.emit('ko', { man: m, how, line: (L => pick(L[how] || L.punch))(self.crowdKind === 'penguins' ? PENGUIN_KO : KO), left, combo: self.combo });
       if (m.rival && !m.rival.beaten) { m.rival.beaten = true; self.emit('rival', { man: m, grudge: m.rival.grudge, line: RIVAL_DONE[min(m.rival.grudge, RIVAL_DONE.length) - 1], done: true }); }
       if (R.bananaDue(self.kind === 'endless' ? s.kos : MATCH.men - left, left, self.bananas.length)) { const a = rnd(6.28), r = rnd(4, 8), x = self.g.x + sin(a) * r, z = self.g.z + cos(a) * r, k = min(1, 15 / hypot(x, z)), b = { id: ++self.bananaId, x: x * k, z: z * k, t: 0 }; self.bananas.push(b); self.emit('banana', b); }
       if (left === 0) { if (self.kind === 'endless') self.waveT = min(self.waveT, R.ENDLESS.breather); else self.finish(true); } },
