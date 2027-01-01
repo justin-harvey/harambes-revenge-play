@@ -43,25 +43,28 @@ vec3 wavePush(vec2 b, float h) {
 }
 `;
 
+const SUN_DIR = new THREE.Vector3(11, 24, 9).normalize();
+
 function leafTexture() { // one big tropical leaf, drawn: midrib, veins, torn edge
-  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, '#4f9a1e'); g.addColorStop(.48, '#3a7a18'); g.addColorStop(.5, '#b9d86a'); g.addColorStop(.52, '#347214'); g.addColorStop(1, '#5aa526');
+  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, '#2a6318'); g.addColorStop(.48, '#1e4c12'); g.addColorStop(.5, '#6d8c32'); g.addColorStop(.52, '#1a420e'); g.addColorStop(1, '#2f6c1b');
   x.fillStyle = g; x.beginPath(); x.moveTo(128, 510); for (const s of [-1, 1]) { for (let i = 0; i <= 40; i++) { const t = s < 0 ? i/40 : 1 - i/40, w = Math.pow(sin(PI * Math.pow(t, .8)), .62) * 116 * (1 - (R() < .16 ? R(.35) : 0)); x.lineTo(128 + s*w, 505 - t*500); } } x.fill();
-  x.globalCompositeOperation = 'source-atop'; for (let i = 0; i < 46; i++) { const y = 505 - i*11.5; for (const s of [-1, 1]) { x.strokeStyle = i & 1 ? 'rgba(20,50,5,.30)' : 'rgba(190,230,110,.22)'; x.lineWidth = 2; x.beginPath(); x.moveTo(128, y); x.quadraticCurveTo(128+s*60, y-22, 128+s*125, y-58); x.stroke(); } }
-  for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(${90+R(60)|0},${70+R(40)|0},20,.28)`; x.beginPath(); x.arc(R(256), R(512), R(2, 9), 0, 7); x.fill(); }
+  x.globalCompositeOperation = 'source-atop'; for (let i = 0; i < 46; i++) { const y = 505 - i*11.5; for (const s of [-1, 1]) { x.strokeStyle = i & 1 ? 'rgba(12,30,4,.36)' : 'rgba(115,150,55,.18)'; x.lineWidth = 2; x.beginPath(); x.moveTo(128, y); x.quadraticCurveTo(128+s*60, y-22, 128+s*125, y-58); x.stroke(); } }
+  for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(${55+R(40)|0},${45+R(30)|0},14,.32)`; x.beginPath(); x.arc(R(256), R(512), R(2, 9), 0, 7); x.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
 function foliage(geo, map, list, wind, time, field, o = {}) {
-  const m = new THREE.MeshStandardMaterial({ map, alphaTest: .45, side: THREE.DoubleSide, roughness: o.rough ?? .62 });
+  const m = new THREE.MeshStandardMaterial({ map, alphaTest: .45, side: THREE.DoubleSide, roughness: o.rough ?? .68 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uT: time, uWPos: field.uWPos, uWPar: field.uWPar });
+    Object.assign(s.uniforms, { uT: time, uWPos: field.uWPos, uWPar: field.uWPar, uSunDir: { value: SUN_DIR } });
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uT;\n' + FOL_WAVE_GLSL)
-      .replace('#include <project_vertex>', `vec4 wp = instanceMatrix * vec4(transformed, 1.); float ph = instanceMatrix[3].x*.7 + instanceMatrix[3].z*.9; float k = ${wind.toFixed(3)} * position.y; wp.xyz += vec3(sin(uT*1.3+ph), .4*sin(uT*1.9+ph*1.7), cos(uT*1.1+ph)) * k; wp.xyz += wavePush(instanceMatrix[3].xz, max(0.0, wp.y)); vec4 mvPosition = modelViewMatrix * wp; gl_Position = projectionMatrix * mvPosition;`);
-    // light glowing through leaves: the single biggest "this is a jungle" cue
+      .replace('#include <common>', '#include <common>\nuniform float uT;\nuniform vec3 uSunDir;\nvarying float vWorldY;\nvarying vec3 vSunV;\n' + FOL_WAVE_GLSL)
+      .replace('#include <project_vertex>', `vec4 wp = instanceMatrix * vec4(transformed, 1.); float ph = instanceMatrix[3].x*.7 + instanceMatrix[3].z*.9; float k = ${wind.toFixed(3)} * position.y; wp.xyz += vec3(sin(uT*1.3+ph), .4*sin(uT*1.9+ph*1.7), cos(uT*1.1+ph)) * k; wp.xyz += wavePush(instanceMatrix[3].xz, max(0.0, wp.y)); vWorldY = wp.y; vSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz); vec4 mvPosition = modelViewMatrix * wp; gl_Position = projectionMatrix * mvPosition;`);
+    // Directional backlit subsurface translucency + grounded height AO (no flat neon glow)
     s.fragmentShader = s.fragmentShader
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(mix(normal, (viewMatrix*vec4(0.,1.,0.,0.)).xyz, .55));')
-      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(.85,1.,.25) * ${(o.glow ?? .22).toFixed(3)};`);
+      .replace('#include <common>', '#include <common>\nvarying float vWorldY;\nvarying vec3 vSunV;')
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(mix(normal, (viewMatrix*vec4(0.,1.,0.,0.)).xyz, .24));')
+      .replace('#include <emissivemap_fragment>', `float hAO = smoothstep(-0.3, 4.2, vWorldY); diffuseColor.rgb *= mix(0.42, 1.0, hAO); float back = pow(clamp(dot(-normalize(vViewPosition), vSunV), 0.0, 1.0), 3.0); totalEmissiveRadiance += diffuseColor.rgb * vec3(0.75, 0.92, 0.30) * (back * ${(o.glow ?? .26).toFixed(3)} * (0.45 + 0.55 * hAO) + mix(0.015, 0.065, hAO));`);
   };
   const me = new THREE.InstancedMesh(geo, m, list.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
   list.forEach((l, i) => { e.set(l.rx || 0, l.ry || 0, l.rz || 0, 'YXZ'); q.setFromEuler(e); M.compose(p.set(l.x, l.y, l.z), q, sc.set(l.s, l.sy || l.s, l.s)); me.setMatrixAt(i, M); me.setColorAt(i, c.setRGB(...l.c)); }); me.frustumCulled = false; me.receiveShadow = !!o.recv; me.castShadow = !!o.cast; return me;
@@ -126,7 +129,7 @@ export async function buildWorld(scene, q) {
         gRim = dp.a * inDisp;
         vec3 d1 = texture2D(map, w * 0.30).rgb, d2 = texture2D(map, w.yx * 0.083 + 0.3).rgb;
         vec3 dt = d1 * (0.45 + d2 * 6.0) * vec3(2.25, 1.75, 1.25);
-        vec3 gr = texture2D(tG, w * 0.35).rgb * (0.6 + texture2D(tG, w * 0.07).g * 5.0) * vec3(1.5, 2.1, 0.75);
+        vec3 gr = texture2D(tG, w * 0.35).rgb * (0.6 + texture2D(tG, w * 0.07).g * 4.2) * vec3(1.02, 1.38, 0.48);
         float m = smoothstep(0.32, 0.64, mk.r + (d1.r - 0.13) * 1.6 + sr * 1.15 + gRim * 0.65);
         vec3 c = mix(gr, dt, m);
         // Freshly turned dark loam in bowl & sunlit dry crumble on raised earthen berm
@@ -167,7 +170,7 @@ export async function buildWorld(scene, q) {
   const blade = new THREE.BufferGeometry(), bp = [], bn = [], bi = [];
   for (let k = 0; k < 7; k++) { const a = R(6.28), r = R(.13), h = R(.55, 1), lean = R(.1, .45), x = cos(a)*r, z = sin(a)*r, w = .018, d = R(6.28), dx = cos(d), dz = sin(d), n = bp.length/3; bp.push(x-dz*w, 0, z+dx*w, x+dz*w, 0, z-dx*w, x+dx*lean*.35-dz*w*.7, h*.6, z+dz*lean*.35+dx*w*.7, x+dx*lean*.35+dz*w*.7, h*.6, z+dz*lean*.35-dx*w*.7, x+dx*lean, h, z+dz*lean); for (let i = 0; i < 5; i++) bn.push(0, 1, 0); bi.push(n, n+1, n+2, n+1, n+3, n+2, n+2, n+3, n+4); }
   blade.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); blade.setAttribute('normal', new THREE.Float32BufferAttribute(bn, 3)); blade.setIndex(bi);
-  const gl = []; for (let i = 0; i < 40000 && gl.length < q.grass; i++) { const a = R(6.28), r = Math.sqrt(R())*25, x = cos(a)*r, z = sin(a)*r, m = mudAt(x, z); if (m > .55 || R() < m*1.3) continue; const t = R(), s = R(.22, .50) * (r > 17 ? 1.5 : 1); gl.push({ x, y: 0, z, ry: R(6.28), s: s*1.3, sy: s, c: [.10+t*.13, .22+t*.15, .025+t*.02] }); }
+  const gl = []; for (let i = 0; i < 40000 && gl.length < q.grass; i++) { const a = R(6.28), r = Math.sqrt(R())*25, x = cos(a)*r, z = sin(a)*r, m = mudAt(x, z); if (m > .55 || R() < m*1.3) continue; const t = R(), s = R(.22, .50) * (r > 17 ? 1.5 : 1); gl.push({ x, y: 0, z, ry: R(6.28), s: s*1.3, sy: s, c: [.07+t*.09, .15+t*.11, .02+t*.018] }); }
   const gmt = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .6 }); const pushU = { value: new THREE.Vector4(0, 0, 0, 1.4) };
   gmt.onBeforeCompile = s => {
     Object.assign(s.uniforms, { uT: time, uP: pushU, tDisp: { value: field.tex }, uWPos: field.uWPos, uWPar: field.uWPar });
@@ -215,18 +218,18 @@ export async function buildWorld(scene, q) {
 
   // jungle (ambient clods moved to dynamic Debris system in src/view/debris.js)
   const cross = (() => { const a = new THREE.PlaneGeometry(1, 1).translate(0, .5, 0), b = a.clone().rotateY(PI/2), p = [...a.attributes.position.array, ...b.attributes.position.array], g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([...a.attributes.normal.array, ...b.attributes.normal.array], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([...a.attributes.uv.array, ...b.attributes.uv.array], 2)); g.setIndex([0,2,1,2,3,1,4,6,5,6,7,5]); return g; })();
-  const mk = (n, r0, r1, y0, y1, s0, s1, dark) => Array.from({ length: n }, () => { const a = R(6.28), t = R(), r = r0 + (r1-r0)*t, l = R(.75, 1.35) * (1 - t*dark); return { x: cos(a)*r, z: sin(a)*r, y: y0 + (y1-y0)*R()*(.35 + t*.65), ry: R(6.28), rx: R(-.5, .7), rz: R(-.9, .9), s: R(s0, s1), c: [l*.92, l*1.08, l*.55] }; });
-  group.add(foliage(cross, ash, mk(q.leaves, 20.6, 28, -.3, 6.5, 1.5, 3.3, .5), .035, time, field, { glow: .26 }), foliage(cross, oak, mk(q.leaves*.8|0, 21, 29, 0, 9, 1.8, 3.9, .55), .035, time, field, { glow: .2 }), foliage(cross, ash, mk(q.leaves*.5|0, 19.5, 31, 8.5, 15, 3, 5.5, .2), .04, time, field, { glow: .16, cast: true }));
+  const mk = (n, r0, r1, y0, y1, s0, s1, dark) => Array.from({ length: n }, () => { const a = R(6.28), t = R(), r = r0 + (r1-r0)*t, h = R(), y = y0 + (y1-y0)*h*(.35 + t*.65), l = R(.52, .94) * (1 - t*dark) * (.68 + .32 * min(1, y / 5.5)); return { x: cos(a)*r, z: sin(a)*r, y, ry: R(6.28), rx: R(-.5, .7), rz: R(-.9, .9), s: R(s0, s1), c: [l*.64, l*.82, l*.38] }; });
+  group.add(foliage(cross, ash, mk(q.leaves, 20.6, 28, -.3, 6.5, 1.5, 3.3, .52), .035, time, field, { glow: .32 }), foliage(cross, oak, mk(q.leaves*.8|0, 21, 29, 0, 9, 1.8, 3.9, .58), .035, time, field, { glow: .26 }), foliage(cross, ash, mk(q.leaves*.5|0, 19.5, 31, 8.5, 15, 3, 5.5, .24), .04, time, field, { glow: .24, cast: true }));
   const strip = new THREE.PlaneGeometry(.55, 1, 4, 9); strip.translate(0, .5, 0); { const p = strip.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), x = p.getX(i); p.setXYZ(i, x, y*.9 - y*y*y*.45, y*y*.62 + Math.abs(x)*.22*(1-y*.5)); } strip.computeVertexNormals(); }
-  const big = []; for (let k = 0; k < q.plants; k++) { const a = k/q.plants*6.283 + R(.12), r = R(19.6, 24.5), x = cos(a)*r, z = sin(a)*r, h = R(1.3, 3.4), n = 6 + R(5)|0, l = R(.8, 1.35); for (let i = 0; i < n; i++) big.push({ x, y: R(.0, .25)*h, z, ry: i/n*6.28 + R(.5), rx: R(.05, .75), rz: R(-.2, .2), s: h*R(.8, 1.15), c: [l*R(.85, 1.1), l*R(.95, 1.15), l*.6] }); }
-  group.add(foliage(strip, leafTexture(), big, .03, time, field, { glow: .24, rough: .38, recv: true }));
+  const big = []; for (let k = 0; k < q.plants; k++) { const a = k/q.plants*6.283 + R(.12), r = R(19.6, 24.5), x = cos(a)*r, z = sin(a)*r, h = R(1.3, 3.4), n = 6 + R(5)|0, l = R(.50, .86); for (let i = 0; i < n; i++) big.push({ x, y: R(.0, .25)*h, z, ry: i/n*6.28 + R(.5), rx: R(.05, .75), rz: R(-.2, .2), s: h*R(.8, 1.15), c: [l*R(.62, .80), l*R(.72, .88), l*R(.30, .42)] }); }
+  group.add(foliage(strip, leafTexture(), big, .03, time, field, { glow: .28, rough: .46, recv: true }));
   const tg = new THREE.CylinderGeometry(.34, .55, 22, 11, 8, true); { const p = tg.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i)+11, a = Math.atan2(p.getZ(i), p.getX(i)), f = 1 + Math.exp(-y*.9)*(.75+.45*sin(a*5)); p.setXYZ(i, p.getX(i)*f + sin(y*.35)*.18, y, p.getZ(i)*f); } tg.computeVertexNormals(); const u = tg.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i)*2, u.getY(i)*9); }
   const tr = new THREE.InstancedMesh(tg, new THREE.MeshStandardMaterial({ map: bark, roughness: .95 }), 46); for (let i = 0; i < 46; i++) { const a = i*2.4 + R(.4), r = R(21.5, 33), s = R(.6, 1.7); M.compose(new THREE.Vector3(cos(a)*r, -.1, sin(a)*r), Q.setFromEuler(new THREE.Euler(R(-.07, .07), R(6), R(-.07, .07))), new THREE.Vector3(s, 1, s)); tr.setMatrixAt(i, M); tr.setColorAt(i, C.setScalar(R(.45, 1.1))); } tr.castShadow = true; tr.frustumCulled = false; group.add(tr);
-  const bc = document.createElement('canvas'); bc.width = 1024; bc.height = 256; const bx = bc.getContext('2d'), bg = bx.createLinearGradient(0, 0, 0, 256); bg.addColorStop(0, '#9fc27a'); bg.addColorStop(.25, '#4d7a2c'); bg.addColorStop(.6, '#1d3a12'); bg.addColorStop(1, '#0c1a08'); bx.fillStyle = bg; bx.fillRect(0, 0, 1024, 256); for (let i = 0; i < 2600; i++) { const y = R(256), b = R() * (1 - y/300); bx.fillStyle = `rgba(${30+b*120|0},${60+b*150|0},${12+b*40|0},.35)`; bx.beginPath(); bx.ellipse(R(1024), y, R(3, 16), R(3, 9), R(3), 0, 7); bx.fill(); } const bt = new THREE.CanvasTexture(bc); bt.colorSpace = THREE.SRGBColorSpace; bt.wrapS = THREE.RepeatWrapping; bt.repeat.x = 3;
+  const bc = document.createElement('canvas'); bc.width = 1024; bc.height = 256; const bx = bc.getContext('2d'), bg = bx.createLinearGradient(0, 0, 0, 256); bg.addColorStop(0, '#6e8c58'); bg.addColorStop(.25, '#2a4d1e'); bg.addColorStop(.6, '#10240b'); bg.addColorStop(1, '#071105'); bx.fillStyle = bg; bx.fillRect(0, 0, 1024, 256); for (let i = 0; i < 2600; i++) { const y = R(256), b = R() * (1 - y/300); bx.fillStyle = `rgba(${18+b*72|0},${36+b*96|0},${10+b*28|0},.38)`; bx.beginPath(); bx.ellipse(R(1024), y, R(3, 16), R(3, 9), R(3), 0, 7); bx.fill(); } const bt = new THREE.CanvasTexture(bc); bt.colorSpace = THREE.SRGBColorSpace; bt.wrapS = THREE.RepeatWrapping; bt.repeat.x = 3;
   const wall = new THREE.Mesh(new THREE.CylinderGeometry(36, 36, 26, 40, 1, true).translate(0, 11, 0), new THREE.MeshBasicMaterial({ map: bt, side: THREE.BackSide, fog: false })); group.add(wall);
 
   const sun = new THREE.DirectionalLight(0xfff0cf, 4.2); sun.castShadow = true; sun.shadow.mapSize.set(q.shadow, q.shadow); const sh = sun.shadow.camera; sh.left = sh.bottom = -15; sh.right = sh.top = 15; sh.near = 1; sh.far = 60; sun.shadow.bias = -.0006; sun.shadow.normalBias = .035; sun.shadow.intensity = .88; scene.add(sun, sun.target);
-  scene.add(new THREE.HemisphereLight(0xcfe3b8, 0x3a2b18, .55)); scene.fog = new THREE.Fog(0x8fae74, 16, 62); scene.background = new THREE.Color(0xbcd59a);
+  scene.add(new THREE.HemisphereLight(0xcfe3b8, 0x3a2b18, .55)); scene.fog = new THREE.Fog(0x5a764e, 20, 74); scene.background = new THREE.Color(0x9fb886);
   return {
     time,
     push: pushU,

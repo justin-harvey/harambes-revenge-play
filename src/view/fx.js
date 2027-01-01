@@ -80,6 +80,16 @@ export class Fx {
     // banana: bent tapered tube
     const curve = new THREE.CatmullRomCurve3([[-.16,.10,0],[-.09,.02,0],[0,-.01,0],[.09,.02,0],[.16,.11,0],[.18,.15,0]].map(a => new THREE.Vector3(...a))), b = new THREE.TubeGeometry(curve, 18, .038, 7), bp = b.attributes.position, bc = []; for (let i = 0; i < bp.count; i++) { const t = Math.floor(i/8)/18, c = curve.getPoint(t), k = Math.pow(Math.sin(Math.PI*Math.min(.97, t*.94+.04)), .5); bp.setXYZ(i, c.x+(bp.getX(i)-c.x)*k, c.y+(bp.getY(i)-c.y)*k, c.z+(bp.getZ(i)-c.z)*k); const e = t < .05 || t > .93; bc.push(...(e ? [.10,.06,.02] : [.95,.62,.03])); } b.setAttribute('color', new THREE.Float32BufferAttribute(bc, 3)); b.computeVertexNormals();
     this.bananas = []; this.bg = new THREE.Group(); scene.add(this.bg); this.banGeo = b; this.banMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .4, emissive: 0x6a4a00, emissiveIntensity: .5 }); this.ringMat = new THREE.MeshBasicMaterial({ color: 0xffd23c, transparent: true, opacity: .55, side: THREE.DoubleSide, depthWrite: false }); this.ringGeo = new THREE.RingGeometry(.5, .58, 40).rotateX(-Math.PI/2);
+    // Lightweight reusable gold/crimson command pulse rings for captain orders & rallies (max 2)
+    this.cmdGeo = new THREE.RingGeometry(.76, .92, 32).rotateX(-Math.PI/2);
+    this.cmds = Array.from({ length: 2 }, () => {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xf7b24a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+      const mesh = new THREE.Mesh(this.cmdGeo, mat);
+      mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 4;
+      scene.add(mesh);
+      return { mesh, mat, active: false, t: 0, dur: 0.72, maxR: 5.5, x: 0, z: 0 };
+    });
+    this.cmdIdx = 0;
   }
   emit(kind, x, y, z, vx, vy, vz, size, life, r, g, b, a) { const i = this.i = (this.i+1) % N; this.p.set([x, y, z], i*3); this.v.set([vx, vy, vz], i*3); this.c.set([r, g, b, a], i*4); this.base[i] = a; this.life[i] = this.max[i] = life; this.kind[i] = kind; this.size[i] = size; this.s[i*2] = size; this.s[i*2+1] = kind*100 + rnd(6.28); }
   dust(x, y, z, n, sp, size, up = .6) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = sp*rnd(.3, 1), t = rnd(.85, 1.1); this.emit(0, x+Math.cos(a)*.2, y+rnd(.15), z+Math.sin(a)*.2, Math.cos(a)*s, up*rnd(.4, 1.4), Math.sin(a)*s, size*rnd(.6, 1.3), rnd(.5, 1.3), .36*t, .27*t, .18*t, rnd(.18, .42)); } }
@@ -88,6 +98,14 @@ export class Fx {
   groundBillow(x, z, n, radius, speed) { for (let k = 0; k < n; k++) { const a = (k / n) * 6.283 + rnd(-.18, .18), r = radius * rnd(.65, 1.15), s = speed * rnd(.6, 1.15), t = rnd(.85, 1.15); this.emit(0, x + Math.cos(a) * r, .18 + rnd(.16), z + Math.sin(a) * r, Math.cos(a) * s, rnd(.5, 1.8), Math.sin(a) * s, rnd(.75, 1.45), rnd(.55, 1.05), .35*t, .25*t, .16*t, rnd(.28, .50)); } }
   leaves(x, y, z, n, sp, up) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = sp*rnd(.2, 1), t = rnd(.5, 1.3); this.emit(2, x, y, z, Math.cos(a)*s, up*rnd(.4, 1.3), Math.sin(a)*s, rnd(.06, .13), rnd(1.2, 2.6), .16*t, .30*t, .04*t, 1); } }
   spark(x, y, z, n) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = rnd(1, 4); this.emit(0, x, y, z, Math.cos(a)*s, rnd(-1, 3), Math.sin(a)*s, rnd(.10, .28), rnd(.10, .22), 1.6, 1.3, .8, .8); } }
+  rallyBurst(x, y, z, n = 10) { for (let k = 0; k < n; k++) { const a = (k / n) * 6.283 + rnd(-.2, .2), s = rnd(1.5, 3.8); this.emit(0, x, y + rnd(.3), z, Math.cos(a)*s, rnd(1.2, 2.8), Math.sin(a)*s, rnd(.14, .26), rnd(.28, .55), 1.4, .95, .24, .75); } }
+  popDust(x, y, z, n = 4) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = rnd(.6, 1.8); this.emit(0, x + Math.cos(a)*.18, y + .06, z + Math.sin(a)*.18, Math.cos(a)*s, rnd(.4, 1.2), Math.sin(a)*s, rnd(.28, .52), rnd(.35, .65), .38, .28, .19, rnd(.20, .38)); } }
+  commandRing(x, z, colorHex = 0xf7b24a, maxR = 5.5) {
+    const r = this.cmds[this.cmdIdx]; this.cmdIdx = (this.cmdIdx + 1) % this.cmds.length;
+    r.active = true; r.t = 0; r.dur = 0.75; r.maxR = maxR; r.x = x; r.z = z;
+    r.mat.color.setHex(colorHex); r.mat.opacity = 0.78;
+    r.mesh.position.set(x, 0.06, z); r.mesh.scale.setScalar(0.6); r.mesh.visible = true;
+  }
   shockRing(x, z, maxRadius = 6.2, duration = 0.45, strength = 1.0, baseY = 0) {
     const r = this.rings[this.ringIdx];
     this.ringIdx = (this.ringIdx + 1) % RING_SLOTS;
@@ -134,6 +152,17 @@ export class Fx {
       r.mat.uniforms.uAlpha.value = Math.pow(1 - u, 1.45) * 0.85 * Math.min(1.2, r.str);
     }
 
+    for (const r of this.cmds) {
+      if (!r.active) continue;
+      r.t += dt;
+      const u = Math.min(1, r.t / r.dur);
+      if (u >= 1) { r.active = false; r.mesh.visible = false; continue; }
+      const ease = 1 - Math.pow(1 - u, 2.2);
+      r.mesh.position.y = (heightAt ? heightAt(r.x, r.z) : 0) + 0.07;
+      r.mesh.scale.setScalar(0.6 + (r.maxR - 0.6) * ease);
+      r.mat.opacity = (1 - u) * 0.75;
+    }
+
     for (let i = this.bananas.length-1; i >= 0; i--) {
       const o = this.bananas[i];
       const gy = heightAt ? heightAt(o.position.x, o.position.z) : 0;
@@ -147,6 +176,7 @@ export class Fx {
   clear() {
     this.life.fill(0);
     for (const r of this.rings) { r.active = false; r.mesh.visible = false; }
+    for (const r of this.cmds) { r.active = false; r.mesh.visible = false; }
     for (const o of this.bananas) this.bg.remove(o);
     this.bananas = [];
   }

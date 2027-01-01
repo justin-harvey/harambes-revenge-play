@@ -1,0 +1,16 @@
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+
+Asset: "Silverback Gorilla Figurine"
+Author: tyjajack
+Source: https://sketchfab.com/3d-models/silverback-gorilla-figurine-926e2a5d9b7a4ff883f8957b3d5b3dc4
+Objaverse UID: 926e2a5d9b7a4ff883f8957b3d5b3dc4
+License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+
+Changes made for Harambe's Revenge:
+- Scaled and aligned to the game's 18-bone knuckle-walking rig (src/sim/skeleton.js).
+- Head yaw straightened and limbs lightly symmetrized for two-bone IK.
+- Facial expression sculpted with furrowed brow, flared nostrils, split snarling mouth,
+  half-open jaw rest pose, interior oral cavity, wet gums, tongue, eyes, and large fangs.
+- Decimated and packed via meshoptimizer into assets/gorilla.bin and assets/gorilla.json.
+- Albedo texture colour-graded and saved as assets/gorilla.webp (specular highlights reduced,
+  serial mark painted out, charcoal leather and silverback saddle contrast adjusted).

@@ -10,4 +10,5 @@ Full texts are in `docs/licenses/`.
 | Sound effects | npm `game-sound-effects` (Kenney, OpenGameArt, Freesound) | CC0 |
 | Fonts | Anton, Barlow Condensed | OFL |
 | 3D library | three.js r0.188, minified with esbuild 0.25 (`npx esbuild@0.25.0 build/three.core.js --minify --format=esm --target=es2020`, same for three.module.js; the licence header is kept) | MIT |
-| Gorilla, animation, ragdolls, rules, AI | Made for this game | |
+| Gorilla base body mesh and photoscan texture | "Silverback Gorilla Figurine" by `tyjajack` (Sketchfab / Objaverse), modified with snarling expression, fangs, rig & fur shells | CC BY 4.0 |
+| Gorilla animation, ragdolls, rules, AI | Made for this game | |
