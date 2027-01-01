@@ -57,7 +57,8 @@ export class Match {
     const names = makeNames(c.n), a0 = rnd(6.28), came = pool.slice(0, k); came.forEach((m, j) => { const a = a0 + rnd(-E.spread, E.spread); this.revive(m, sin(a) * E.entry, cos(a) * E.entry, names[j]); });
     this.stats.waves = n; this.stats.men += k; this.emit('reinforce', { wave: n, count: k, men: came, line: REINFORCE[(n - 1) % REINFORCE.length].replace('{n}', k) }); }
   revive(m, x, z, name) { const c = this.crowd, i = m.i, role = m.mind.role; c.rag.leave(i); c.E.fill(0, i * NB * 3, (i + 1) * NB * 3);
-    Object.assign(m, { name, mind: new Mind(role), x, z, cx: x, cy: 1, cz: z, yaw: atan2(-x, -z), vx: 0, vz: 0, state: 'ring', clip: 'walk', hp: MEN.toughness[role], timer: rnd(1, 3), hidden: false, settled: false, flying: false, thrown: false, wasKo: false, bowl: 0, bowled: 0, jaw: 0, act: 0, up: 0, seatId: -1, climber: false, hitT: 0, rival: null, dealt: 0 }); c.left++; }
+    Object.assign(m, { name, mind: new Mind(role), x, z, cx: x, cy: 1, cz: z, yaw: atan2(-x, -z), vx: 0, vz: 0, state: 'ring', clip: 'walk', hp: MEN.toughness[role], timer: rnd(1, 3), hidden: false, settled: false, flying: false, thrown: false, wasKo: false, bowl: 0, bowled: 0, jaw: 0, act: 0, up: 0, seatId: -1, climber: false, hitT: 0, rival: null, dealt: 0,
+      sq: null, mate: null, boostFor: null, boost: null, ready: false, lift: 0 }); c.left++; }   // stream C's teamwork links: a fresh man belongs to no squad or boost
   start() { this.mode = 'intro'; this.endT = 0; this.g.start('roar'); this.emit('start'); }
   get left() { return this.crowd.left; }
 
@@ -117,6 +118,7 @@ export class Match {
     dodge(m, threat) { self.emit('dodge', { man: m, threat }); H.mind(m, 'dodge', m.mind.why); },
     plan(name) { self.emit('plan', { name, label: PLANS[name].label }); },
     rally(m) { self.emit('rally', { man: m }); },
+    coop(name, data) { self.emit(name, data); },   // stream C: crowd.js cooperation events (rescuing, order, rush, leaderless, decoy, boosting, boost), passed straight through
     // the kill feed also reports decisions, but only the funny ones, and not too many
     mind(m, act, why) { if (act === 'hold' || act === 'taunt' || act === 'charge' && random() < .8 || self.thinkT > 0 || why === self.lastWhy) return; self.thinkT = 2.6; self.lastWhy = why; self.emit('thought', { man: m, act, why }); },
     ko(m, how) { const s = self.stats, left = self.crowd.left; if (self.mode !== 'play') return; s.kos++; s.how[how] = (s.how[how] || 0) + 1; self.combo++; self.comboT = COMBO.time; s.combo = max(s.combo, self.combo); s.score += R.koScore(how, self.combo); self.emit('ko', { man: m, how, line: pick(KO[how] || KO.punch), left, combo: self.combo });

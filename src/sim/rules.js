@@ -95,3 +95,36 @@ export const endlessSize = (n, left) => Math.max(0, Math.min(ENDLESS.size + ENDL
 export const endlessGap = n => Math.max(ENDLESS.intervalMin, ENDLESS.interval - (n - 1) * ENDLESS.intervalDrop);
 export const endlessRamp = n => Math.min(ENDLESS.rampMax, 1 + n * ENDLESS.ramp);
 export const rivalNerve = grudge => RIVALS.nerve * Math.min(Math.max(1, grudge), RIVALS.grudgeMax);
+
+// ---- Stream C: cooperation ----
+// Men working together on purpose. mind.js decides who takes which job, crowd.js moves them. docs/RULES.md "Working together".
+// like: how keen each role is on each job, times his morale, plus a little whim, must beat nerve
+export const COOP = {
+  like: {
+    rescue: { brawler: 1.2, flanker: 1.0, climber: 1.0, captain: 1.3, heckler: .6, coward: .3 },
+    decoy:  { brawler: .7, flanker: .5, climber: .5, captain: .6, heckler: 1.6, coward: .5 },
+    boost:  { brawler: 1.2, flanker: .9, climber: .8, captain: .6, heckler: .8, coward: .5 },
+    squad:  { brawler: 1.1, flanker: 1.1, climber: .9, captain: 1, heckler: .8, coward: .4 },
+  },
+  whim: .25,
+  // a grabbed man shouts; the nearest mates with the nerve drop what they are doing, run in and pull on the gorilla's arm.
+  // Their tugs have their own budget (like climbers), because the crowd's strike gap alone could never land rescueHits in time
+  rescue: { nerve: .32, hear: 12, max: 6, speed: 7.4, close: 1.4, time: 6, gap: .1, tug: MEN.punch, at: .3, swing: .24, cheer: .1 },
+  // hear: metres he is heard. max: most rescuers (times wits, rounded up). speed: how fast they run in, to close metres from him, giving up after time seconds. gap: seconds between tugs from all of them together.
+  // tug: hp per tug, the same as a punch (a weaker tug made holding a man too safe). at, swing: a tug lands this far into a swing this long: a frantic yank at the arm, much quicker than a punch. cheer: morale for each rescuer when it works
+  // a living captain, every so often, gathers the men near him, picks a side behind the gorilla, waits for them to be in place,
+  // then calls it. Lose him and the squad stands about
+  captain: { nerve: .34, every: [3.5, 6], retry: .5, reach: 10, squad: 4, muster: 6.5, apart: .32, walk: 4.8, spot: 1.2, ready: .75, back: .9, wait: 3.5, charge: 5 },
+  // every: seconds between orders (retry: sooner if he could not give one). reach: metres he gathers from. squad: most men (times wits, rounded up, plus one). muster: metres from the gorilla they line up,
+  // outside the slam, apart radians between them, walking this fast. spot: close enough to count as in place. ready: share in place before he waits for the gorilla's back (within back radians). wait: most seconds he waits
+  // one man stands in front and makes a nuisance of himself so that the others can get behind
+  decoy: { nerve: .3, dist: 4.6, step: 1, rate: 1.3, speed: 5.2, time: 3.5, bold: .75, max: 1, lone: .1, ask: 11, cone: 1.1 },
+  // dist: metres in front he stands, just out of reach, stepping in by step rate times a second, for time seconds. Then he goes in himself if his morale beats bold. lone: chance a flanker with no captain asks for one.
+  // ask, cone: the decoy is picked from men within this many metres and radians of the gorilla's front
+  // two men make a step with their hands; the climber goes up from further out and lands on the high seats
+  boost: { nerve: .32, reach: 6, from: 3.6, launch: 4.4, apart: .55, speed: 5.6, ready: .7, lift: .6, time: 4, chance: .4, seats: [2, 0, 1, 3, 4, 5, 6], jump: .6, arc: 1.3 },
+  // reach: metres the helpers come from. from: the step is this far from the gorilla on the climber's line in, turned towards his back. launch: most metres away the climber can go up from
+  // (a plain climb needs 2.9). apart: metres either side of the step the helpers stand, running this fast, in place within ready metres. lift: seconds the helpers heave. time: they give up after this. chance: share of climbers who ask.
+  // seats: which seats he prefers (upper back and shoulders first). jump, arc: his flight takes this many seconds and goes this much higher than a plain jump's .5 m
+};
+MEN.tug = COOP.rescue.tug;   // hp off the gorilla per rescue tug. A new kind of blow: not 'climber', so it counts towards MEN.rescueHits

@@ -4,9 +4,9 @@
 //   3. Director fairness: how many may commit at once (the limits themselves are in rules.js).
 // Nothing here moves anybody. It returns an intent; crowd.js carries it out.
 // Every reason is written to follow a name: "Gary the DJ" + "remembered an appointment".
-import { clamp, rnd, random, wrap } from './math.js';
-import { MOVES, MEN, GORILLA, attackSlots, climberSlots } from './rules.js';
-const { hypot, atan2, max, min, abs, cos, sqrt } = Math;
+import { clamp, rnd, random, pick, wrap } from './math.js';
+import { MOVES, MEN, GORILLA, COOP, attackSlots, climberSlots } from './rules.js';
+const { hypot, atan2, max, min, abs, cos, sin, sqrt, PI } = Math;
 
 // share of the crowd, base nerve, and how much each role likes each idea
 export const ROLES = {
@@ -97,3 +97,39 @@ export class Mob {
   bias(act) { return PLANS[this.plan].bias[act] || 0; }
   slots(t, left, attacking, climbing) { return { attack: max(0, attackSlots(t, left, this.diff) - attacking - climbing), climb: max(0, climberSlots(t, left, this.diff) - climbing) }; }
 }
+
+// ---- Working together (stream C). mind.js decides who takes which job and when the captain says "now"; crowd.js moves them.
+// Jobs: rescue (pull a held mate back), squad (muster with a captain, then go together), decoy (stand in front and be annoying),
+// boost (two men make a step with their hands so a third can climb). Numbers: COOP in rules.js.
+export const firstName = n => n.startsWith('Big ') ? n.split(' ').slice(0, 2).join(' ') : n.split(' ')[0];
+// will he take the job? Morale times how keen his role is, plus a little whim, must beat the job's nerve
+export const willing = (M, job) => M.morale * (COOP.like[job][M.role] ?? 1) + rnd(COOP.whim) > COOP[job === 'squad' ? 'captain' : job].nerve;
+// a captain comes from behind the gorilla, on whichever back corner is handier for the men he has gathered. Returns a world bearing
+export function chooseSide(g, men) {
+  const r = COOP.captain.muster; let best = g.yaw + PI, bs = -1e9;
+  for (const k of [-1, 0, 1]) { const a = g.yaw + PI + k * .8, x = g.x + sin(a) * r, z = g.z + cos(a) * r; let s = -abs(k) * .6; for (const m of men) s -= hypot(m.x - x, m.z - z) / 8; if (s > bs) { bs = s; best = a; } }
+  return best;
+}
+// the captain's call. ready = share of his squad in place, t = seconds since he gave the order. Returns why he said "now", or null
+export function rushCall(side, g, ready, t) {
+  const C = COOP.captain, back = abs(wrap(side - g.yaw - PI)) < C.back, open = g.act === 'land' || g.act === 'eat' || !!g.tired || !!g.holding;
+  if (ready >= C.ready && back) return 'waited for his back to turn';
+  if (ready >= .5 && open) return 'saw an opening';
+  if (t > C.wait && ready > 0) return 'got bored of waiting';
+  return null;
+}
+// the keenest show-off in a squad goes in front as the decoy
+export const bestDecoy = men => men.reduce((b, m) => !b || m.mind.morale * COOP.like.decoy[m.mind.role] > b.mind.morale * COOP.like.decoy[b.mind.role] ? m : b, null);
+// what they say. Every line follows a name: "Gary the DJ" + "is coming for Dave"
+export const SAY = {
+  rescue: mate => pick([`is coming for ${mate}`, 'is not leaving his mate', `heard ${mate} shouting`]),
+  saved: () => pick(['is taking the credit', 'would like that noted', 'is high-fiving everyone']),
+  order: () => pick(['has a plan', 'is pointing at things', 'drew a diagram in the dirt', 'is doing hand signals']),
+  squad: () => 'is in on the plan',
+  rush: () => pick(['went on three', 'heard "now"', 'is following the plan']),
+  lost: cap => pick(['is waiting for instructions', 'has lost the plot', `is looking for ${cap}`, 'forgot the plan']),
+  decoy: () => pick(['is keeping him busy', 'is doing a little dance', 'is waving both arms', 'is pulling faces']),
+  flank: decoy => `is going round while ${decoy} keeps him busy`,
+  lift: climber => `is giving ${climber} a leg up`,
+  boosted: (a, b) => `got a leg up from ${a} and ${b}`,
+};
