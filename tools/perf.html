@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harambe's Revenge: speed check</title>
+<style>
+  body { margin: 0; font: 16px/1.45 system-ui, sans-serif; background: #111; color: #eee; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p { margin: 6px 0; color: #bbb; }
+  button { font: inherit; font-size: 18px; padding: 10px 18px; border: 0; border-radius: 8px; background: #e8b84a; color: #111; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  #stage { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; margin: 12px 0; }
+  #stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #status { font-weight: 600; color: #e8b84a; min-height: 1.4em; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  td { padding: 4px 6px; border-bottom: 1px solid #333; vertical-align: top; }
+  td:first-child { color: #999; width: 42%; }
+  .bad { color: #ff7b6b; } .ok { color: #8fd98f; }
+  textarea { width: 100%; box-sizing: border-box; height: 110px; font: 13px/1.4 ui-monospace, monospace; background: #1c1c1c; color: #eee; border: 1px solid #333; }
+</style></head>
+<body><main>
+<h1>Speed check</h1>
+<p>Loads the real game, lets a bot fight for 20 seconds, and measures it on this device. For a fair number: plug in the laptop, close other tabs, and keep this tab in front until it finishes.</p>
+<p><button id="go">Run the check</button> <span id="status"></span></p>
+<div id="stage"></div>
+<table id="out" hidden></table>
+<div id="copy" hidden><p>Paste this back to Claude:</p><textarea id="line" readonly></textarea><p><button id="cp">Copy</button></p></div>
+</main>
+<script type="module">
+// Measures load time, download size, frame rate, draw calls and resolution for the real game on this device.
+// It drives the game through window.HR (set by src/view/main.js) and changes nothing in the game itself.
+const $ = id => document.getElementById(id), status = t => $('status').textContent = t, sleep = ms => new Promise(r => setTimeout(r, ms));
+const MEASURE = 20, WARM = 3, MBPS = 10; // 4G estimate assumes 10 Mbit/s, a typical real-world 4G speed
+const { makeBot } = await import(new URL('./bots.mjs', import.meta.url));
+async function run() {
+  $('go').disabled = true; $('out').hidden = $('copy').hidden = true; $('stage').innerHTML = '';
+  status('Loading the game...');
+  const f = document.createElement('iframe'), t0 = performance.now();
+  f.src = new URL('../index.html?seed=7&diff=normal&mode=classic&perf=' + Date.now(), location.href).href;
+  $('stage').append(f);
+  await new Promise(r => f.addEventListener('load', r, { once: true }));
+  const w = f.contentWindow;
+  while (!w.done) { if (performance.now() - t0 > 120000) return status('The game did not finish loading within 2 minutes.'); await sleep(50); }
+  const loadS = (performance.now() - t0) / 1000;
+  const res = w.performance.getEntriesByType('resource'), nav = w.performance.getEntriesByType('navigation')[0];
+  const sent = res.reduce((s, e) => s + (e.transferSize || 0), nav?.transferSize || 0), full = res.reduce((s, e) => s + (e.decodedBodySize || 0), nav?.decodedBodySize || 0);
+  const big = res.map(e => [e.name.split('/').slice(-2).join('/'), e.decodedBodySize || 0]).sort((a, b) => b[1] - a[1]).slice(0, 4);
+
+  status('Fighting...');
+  const H = w.HR, M = H.M, bot = makeBot('casual'), own = { mx: 0, mz: 0, run: false, aim: 0, pitch: 0 }, S = M.step.bind(M);
+  M.step = dt => { Object.assign(M.input, own); bot(M, dt); for (const k in own) own[k] = M.input[k]; S(dt); };
+  H.start();
+  const frames = []; let prev = 0, on = true;
+  const tick = now => { if (!on) return; if (prev) frames.push(now - prev); prev = now; w.requestAnimationFrame(tick); };
+  w.requestAnimationFrame(tick);
+  await sleep(WARM * 1000); frames.length = 0;
+  const info = H.R.info; info.reset(); info.autoReset = false;
+  for (let s = MEASURE; s > 0; s--) { status(`Fighting... ${s} s left`); await sleep(1000); }
+  on = false; const n = frames.length, calls = info.render.calls / n, tris = info.render.triangles / n; info.autoReset = true;
+  const sorted = [...frames].sort((a, b) => a - b), mean = frames.reduce((s, x) => s + x, 0) / n;
+  const low1 = 1000 / sorted[Math.floor(n * .99)], slow = frames.filter(x => x > 1000 / 30 + 1).length / n;
+  const cv = f.contentDocument.querySelector('canvas'), gl = H.R.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const screen = `${Math.round(cv.clientWidth * w.devicePixelRatio)}x${Math.round(cv.clientHeight * w.devicePixelRatio)}`;
+  const MB = b => (b / 1048576).toFixed(1) + ' MB', fps = 1000 / mean;
+  const rows = [
+    ['Load, start to ready', loadS.toFixed(1) + ' s', loadS < 5],
+    ['Downloaded (compressed)', sent ? MB(sent) : 'cached, reload to measure', null],
+    ['Download, unpacked', MB(full), null],
+    ['Estimated 4G download', sent ? (sent * 8 / MBPS / 1e6).toFixed(1) + ' s at 10 Mbit/s' : '-', sent ? sent * 8 / MBPS / 1e6 < 5 : null],
+    ['Largest files', big.map(([k, v]) => `${k} ${MB(v)}`).join(', '), null],
+    ['Frames per second, average', fps.toFixed(0), fps >= 55],
+    ['Worst 1% of frames', low1.toFixed(0) + ' fps', low1 >= 30],
+    ['Frames slower than 30 fps', (slow * 100).toFixed(1) + '%', slow < .02],
+    ['Drawn resolution', `${cv.width}x${cv.height} of ${screen}`, cv.height >= Math.min(720, cv.clientHeight * w.devicePixelRatio) * .95],
+    ['Draw calls per frame', calls.toFixed(0), null],
+    ['Triangles per frame', (tris / 1000).toFixed(0) + 'k', null],
+    ['Graphics', gpu, null],
+    ['Browser', navigator.userAgent, null],
+  ];
+  $('out').innerHTML = rows.map(([k, v, good]) => `<tr><td>${k}</td><td class="${good === null ? '' : good ? 'ok' : 'bad'}">${String(v).replace(/</g, '&lt;')}</td></tr>`).join('');
+  $('line').value = 'speed check: ' + rows.map(([k, v]) => `${k}: ${v}`).join(' | ');
+  $('out').hidden = $('copy').hidden = false; $('go').disabled = false;
+  status(`Done: ${fps.toFixed(0)} fps, loaded in ${loadS.toFixed(1)} s.`);
+}
+$('go').onclick = () => run().catch(e => { status('Something went wrong: ' + e.message); $('go').disabled = false; });
+$('cp').onclick = () => { $('line').select(); navigator.clipboard?.writeText($('line').value); };
+</script>
+</body></html>

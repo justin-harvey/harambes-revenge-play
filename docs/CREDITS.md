@@ -9,5 +9,5 @@ Full texts are in `docs/licenses/`.
 | Forest lighting | npm `@pmndrs/assets` | CC0 |
 | Sound effects | npm `game-sound-effects` (Kenney, OpenGameArt, Freesound) | CC0 |
 | Fonts | Anton, Barlow Condensed | OFL |
-| 3D library | three.js r0.188 | MIT |
+| 3D library | three.js r0.188, minified with esbuild 0.25 (`npx esbuild@0.25.0 build/three.core.js --minify --format=esm --target=es2020`, same for three.module.js; the licence header is kept) | MIT |
 | Gorilla, animation, ragdolls, rules, AI | Made for this game | |
