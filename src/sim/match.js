@@ -4,14 +4,14 @@
 // Modes (docs/RULES.md "Modes"): kind 'classic' | 'daily' | 'endless'. Anything from outside (today's date, remembered
 // rivals) comes in as plain options; what the view should remember goes out in m.stats (stats.rivals).
 // The view reads positions and bone matrices, and reacts to events. It never changes anything in here.
-import { Gorilla } from './gorilla.js';
-import { Crowd } from './crowd.js';
-import { KO, PENGUIN_KO } from './names.js';
-import { PLANS, Mind } from './mind.js';
-import { makeNames } from './names.js';
-import { NB } from './skeleton.js';
-import * as R from './rules.js';
-import { clamp, rnd, random, pick, wrap, seedRng, rngState } from './math.js';
+import { Gorilla } from './gorilla.js?v=314a2c5';
+import { Crowd } from './crowd.js?v=314a2c5';
+import { KO, PENGUIN_KO } from './names.js?v=314a2c5';
+import { PLANS, Mind } from './mind.js?v=314a2c5';
+import { makeNames } from './names.js?v=314a2c5';
+import { NB } from './skeleton.js?v=314a2c5';
+import * as R from './rules.js?v=314a2c5';
+import { clamp, rnd, random, pick, wrap, seedRng, rngState } from './math.js?v=314a2c5';
 const { sin, cos, hypot, atan2, max, min, abs } = Math, { MOVES, GORILLA, MEN, MATCH, BANANA, COMBO } = R;
 const o3 = new Float32Array(3), o2 = new Float32Array(2), OFFSTAGE = 200; // benched endless men wait this far away, hidden
 // what the feed says about rivals and reinforcements; picked by grudge or wave number, never by dice

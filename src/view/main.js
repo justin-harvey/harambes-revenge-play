@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { loadPack } from './rig.js'; import { CrowdMesh, loadAtlases } from './menmesh.js'; import { PenguinMesh } from './penguinmesh.js'; import { GorillaMesh, loadGorillaTex } from './gorillamesh.js'; import { dress, muddy } from './dress.js';
-import { buildWorld } from './world.js'; import { buildGlacier } from './glacier.js'; import { buildZooWorld } from './zooworld.js'; import { Debris } from './debris.js'; import { Fx } from './fx.js'; import { Post } from './post.js'; import { Audio } from './audio.js'; import { loadEnv } from './env.js';
-import { Match, resultLine } from '../sim/match.js'; import { ZooLevel } from '../sim/zoo.js'; import { DIFFICULTY, GORILLA, MATCH, MOVES, MODES, CROWDS, LEVELS, FIGHT_LEVEL } from '../sim/rules.js';
-import { clamp, damp, lerp, vrnd as rnd, smooth } from '../sim/math.js';
+import { loadPack } from './rig.js?v=314a2c5'; import { CrowdMesh, loadAtlases } from './menmesh.js?v=314a2c5'; import { PenguinMesh } from './penguinmesh.js?v=314a2c5'; import { GorillaMesh, loadGorillaTex } from './gorillamesh.js?v=314a2c5'; import { dress, muddy } from './dress.js?v=314a2c5';
+import { buildWorld } from './world.js?v=314a2c5'; import { buildGlacier } from './glacier.js?v=314a2c5'; import { buildZooWorld } from './zooworld.js?v=314a2c5'; import { Debris } from './debris.js?v=314a2c5'; import { Fx } from './fx.js?v=314a2c5'; import { Post } from './post.js?v=314a2c5'; import { Audio } from './audio.js?v=314a2c5'; import { loadEnv } from './env.js?v=314a2c5';
+import { Match, resultLine } from '../sim/match.js?v=314a2c5'; import { ZooLevel } from '../sim/zoo.js?v=314a2c5'; import { DIFFICULTY, GORILLA, MATCH, MOVES, MODES, CROWDS, LEVELS, FIGHT_LEVEL } from '../sim/rules.js?v=314a2c5';
+import { clamp, damp, lerp, vrnd as rnd, smooth } from '../sim/math.js?v=314a2c5';
 // Presentation only: reads the match, reacts to its events, sends it input. Nothing in src/view decides who wins.
 const $ = id => document.getElementById(id), { sin, cos, hypot, atan2, max, min, PI } = Math, body = document.body, qs = new URLSearchParams(location.search), TEST = qs.has('test');
 const touch = matchMedia('(pointer:coarse)').matches && !matchMedia('(pointer:fine)').matches || qs.has('touch'); body.classList.toggle('touch', touch); const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -14,7 +14,9 @@ const C = { yaw: PI, pitch: .16, x: 0, y: 2.2, z: 0, d: 5.4 }, keys = {}, foc = 
 const bestKey = () => 'hr_best_' + difficulty + (M && M.level !== FIGHT_LEVEL ? '_l' + M.level : ''), loadBest = () => { try { best = +localStorage[bestKey()] || 0; } catch {} }; // one record per level
 try { difficulty = localStorage.hr_diff || 'normal'; } catch {} if (!DIFFICULTY[difficulty]) difficulty = 'normal'; if (DIFFICULTY[qs.get('diff')]) difficulty = qs.get('diff'); loadBest();
 // modes: the view knows the date and the grudges; the match only ever gets them as plain options
-let game = 'classic'; try { game = localStorage.hr_mode || game; } catch {} if (MODES[qs.get('mode')]) game = qs.get('mode'); if (!MODES[game]) game = 'classic';
+// every visit starts in classic, the full run from the zoo: daily and endless are one click away on the mode button (or ?mode=), but not remembered,
+// so a player who tried them once does not land in the clearing from then on
+let game = 'classic'; try { localStorage.removeItem('hr_mode'); } catch {} if (MODES[qs.get('mode')]) game = qs.get('mode'); if (!MODES[game]) game = 'classic';
 // levels (rules.js LEVELS): classic runs 1 zoo exhibit -> 2 penguin glacier -> 3 clearing (100 men).
 // ?level=1|zoo, ?level=2 (or old ?crowd=penguins), ?level=3|clearing|humans pick the starting level.
 const lvlQ = qs.get('level');
@@ -157,7 +159,7 @@ function pickLevel(l) {
   stage(); syncTitleUI();
 }
 $('level').onclick = () => pickLevel(startLevel % 3 + 1);
-function pickGame(k) { game = k; try { localStorage.hr_mode = k; } catch {} $('mode').textContent = MODES[k].label + (k === 'daily' ? ' ' + today() : ''); $('diff').hidden = k === 'daily'; if (M && (mode === 'title' || mode === 'won' || mode === 'lost')) { if (k !== 'classic' && M.level !== FIGHT_LEVEL) reset(FIGHT_LEVEL); stage(); } syncTitleUI(); } $('mode').onclick = () => { const k = Object.keys(MODES); pickGame(k[(k.indexOf(game) + 1) % k.length]); }; pickGame(game);
+function pickGame(k) { game = k; $('mode').textContent = MODES[k].label + (k === 'daily' ? ' ' + today() : ''); $('diff').hidden = k === 'daily'; if (M && (mode === 'title' || mode === 'won' || mode === 'lost')) { if (k !== 'classic' && M.level !== FIGHT_LEVEL) reset(FIGHT_LEVEL); stage(); } syncTitleUI(); } $('mode').onclick = () => { const k = Object.keys(MODES); pickGame(k[(k.indexOf(game) + 1) % k.length]); }; pickGame(game);
 $('share').onclick = () => { const t = resultLine(M.stats), b = $('share'); if (!navigator.clipboard) return prompt('Your result', t); navigator.clipboard.writeText(t).then(() => b.textContent = 'Copied', () => prompt('Your result', t)); };
 const mmss = t => (t / 60 | 0) + ':' + String(t % 60 | 0).padStart(2, '0');
 function menu(kind) {

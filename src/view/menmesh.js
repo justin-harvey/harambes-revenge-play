@@ -1,7 +1,7 @@
 // Crowd renderer: 10 body variants x 2 LODs, atlas in one texture array, per-man tint + SSS/fabric/eye/mud shaders. ~20 draw calls for 100 men.
 import * as THREE from 'three';
-import { BoneTexture, makeGeometries, patch, depthMaterial } from './rig.js';
-import { ROLE_CODE } from './dress.js';
+import { BoneTexture, makeGeometries, patch, depthMaterial } from './rig.js?v=314a2c5';
+import { ROLE_CODE } from './dress.js?v=314a2c5';
 export const MAX = 101;
 const STANDING_STATES = new Set(['ring', 'charge', 'flank', 'attack', 'rescue', 'muster', 'feint', 'rally', 'taunt', 'flee', 'cower', 'freeze', 'dodge', 'back']);
 

@@ -1,5 +1,5 @@
 // CC0 samples with pitch variation + a tiny procedural war-drum track.
-import { vrnd as rnd, vpick as pick, clamp } from '../sim/math.js';
+import { vrnd as rnd, vpick as pick, clamp } from '../sim/math.js?v=314a2c5';
 const SETS = { roar: ['roar-1','roar-2','roar-3'], grunt: ['roar-4','roar-5'], slam: [1,2,3,4,5].map(i => 'ground_slam-'+i), whoosh: [1,2,3,4,5].map(i => 'whoosh-'+i), heavy: [0,1,2,3,4].map(i => 'impactPunch_heavy_00'+i), medium: [0,1,2,3,4].map(i => 'impactPunch_medium_00'+i), soft: [0,1,2,3,4].map(i => 'impactSoft_heavy_00'+i), step: [0,1,2,3,4].map(i => 'footstep_grass_00'+i), drum: [1,2,3,4,5].map(i => 'drum-'+i), eat: [1,2,3,4,5].map(i => 'eat-'+i), scream: ['scream-1'], gasp: ['gasp-1','gasp-2','gasp-3'], laugh: ['laugh-1','laugh-2'], slap: ['slap-1'], snore: ['snore-1','snore-2','snore-3'], leaves: [1,2,3].map(i => 'leaves-'+i), applause: ['applause-1'], forest: ['forest-1'], crowd: ['crowd-1'], win: ['jingles_HIT05'], lose: ['jingles_HIT00'] };
 export class Audio {
   constructor() { this.buf = {}; this.n = 0; this.last = {}; this.muted = false; try { this.muted = localStorage.hr_mute === '1'; } catch {} }

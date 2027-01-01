@@ -1,6 +1,6 @@
 // Real-time 3D ground displacement, organic cratering, moisture seepage, and traveling shockwave field.
 import * as THREE from 'three';
-import { clamp, vrnd as rnd } from '../sim/math.js';
+import { clamp, vrnd as rnd } from '../sim/math.js?v=314a2c5';
 
 export const GROUND_SPAN = 48;
 export const MAX_H = 0.55;
