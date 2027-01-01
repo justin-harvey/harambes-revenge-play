@@ -13,7 +13,7 @@ import { NB } from './skeleton.js';
 import * as R from './rules.js';
 import { clamp, rnd, random, pick, wrap, seedRng, rngState } from './math.js';
 const { sin, cos, hypot, atan2, max, min, abs } = Math, { MOVES, GORILLA, MEN, MATCH, BANANA, COMBO } = R;
-const o3 = new Float32Array(3), OFFSTAGE = 200; // benched endless men wait this far away, hidden
+const o3 = new Float32Array(3), o2 = new Float32Array(2), OFFSTAGE = 200; // benched endless men wait this far away, hidden
 // what the feed says about rivals and reinforcements; picked by grudge or wave number, never by dice
 export const RIVAL_BACK = ['is back. He brought a friend.', 'is back, and he has been practising.', 'is back. He says it is personal now.', 'is back. His wife has stopped asking.'];
 export const RIVAL_DONE = ['has retired from the rivalry', 'will not be back. Probably.', 'is taking up golf instead', 'has finally let it go'];
@@ -97,10 +97,16 @@ export class Match {
     beat() { self.emit('beat'); },
     // called on every frame a fist is dangerous; each man can be hit once per swing
     fist(i, _, club) {
-      const { g, crowd } = self, M = club ? MOVES.club : MOVES.punch; if (!g.hitSet.has('w')) { g.hitSet.add('w'); g.count = 0; self.emit('swing', { club: !!club }); } g.fistPos(i, o3); const [x, y, z] = o3, f = self.aimed ?? g.yaw, hits = [];
-      for (const m of crowd.men) { if (g.count >= M.maxMen) break; if (m === g.holding || g.hitSet.has(m.i) || m.state === 'climb' || m.state === 'ko' && crowd.rag.asleep(m.i) && !club) continue; const dx = m.cx - x, dz = m.cz - z, gx = m.cx - g.x, gz = m.cz - g.z; if (dx*dx + dz*dz > M.reach * M.reach || m.cy > 2.5 || gx*sin(g.yaw) + gz*cos(g.yaw) < -.2) continue;
-        g.hitSet.add(m.i); const was = m.state !== 'ko', big = rnd(.85, 1.25), side = club ? 9 : g.side * -2.5; const dmg = g.count ? M.splash : M.dmg; if (was) { g.count++; hits.push(m); } crowd.hit(m, sin(f) * 14 * big + cos(f) * side + gx * .8, rnd(3.5, 7.5), cos(f) * 14 * big - sin(f) * side + gz * .8, dmg, club ? 'club' : 'punch', H, rnd(-9, 9)); }
-      if (hits.length) { if (club && g.holding && !g.hitSet.has('c')) { g.hitSet.add('c'); g.holding.clubbed++; } self.emit('impact', { men: hits, club: !!club }); } },
+      const { g, crowd } = self, M = club ? MOVES.club : MOVES.punch, held = club && g.holding; if (!g.hitSet.has('w')) { g.hitSet.add('w'); g.count = 0; self.emit('swing', { club: !!club }); } g.fistPos(i, o3); const [x, y, z] = o3, f = self.aimed ?? g.yaw, hits = []; let sweet = false;
+      for (const m of crowd.men) { if (g.count >= M.maxMen) break; if (m === g.holding || g.hitSet.has(m.i) || m.state === 'climb' || m.state === 'ko' && crowd.rag.asleep(m.i) && !club) continue; const dx = m.cx - x, dz = m.cz - z, gx = m.cx - g.x, gz = m.cz - g.z; if (m.cy > 2.5) continue;
+        // a club is a windmill: the swung man's body is the weapon, all the way round the gorilla
+        let bs = 0; if (held) { const d = crowd.blade(held, m.cx, m.cz, M.top, o2); if (d < M.body) bs = hypot(o2[0], o2[1]); else if (dx*dx + dz*dz > M.hand * M.hand) continue; }
+        else if (dx*dx + dz*dz > M.reach * M.reach || gx*sin(g.yaw) + gz*cos(g.yaw) < -.2) continue;
+        g.hitSet.add(m.i); const was = m.state !== 'ko', big = rnd(.85, 1.25), gd = hypot(gx, gz) + 1e-4; const dmg = g.count ? M.splash : M.dmg; if (was) { g.count++; hits.push(m); }
+        if (held) { const ox = gx / gd, oz = gz / gd, s = bs > .5, kx = (s ? o2[0] / bs : ox) * (1 - M.out) + ox * M.out, kz = (s ? o2[1] / bs : oz) * (1 - M.out) + oz * M.out, kl = hypot(kx, kz) + 1e-4, sp = clamp(M.push[0] + bs * M.push[1], M.push[0], M.push[2]) * big; if (bs >= M.sweet) sweet = true;
+          crowd.hit(m, kx / kl * sp, rnd(3.5, 7.5) + bs * M.lift, kz / kl * sp, dmg, 'club', H, rnd(-9, 9)); }
+        else { const side = g.side * -M.sweep; crowd.hit(m, sin(f) * 14 * big + cos(f) * side + gx * .8, rnd(3.5, 7.5), cos(f) * 14 * big - sin(f) * side + gz * .8, dmg, club ? 'club' : 'punch', H, rnd(-9, 9)); } }
+      if (hits.length) { if (club && g.holding && !g.hitSet.has('c')) { g.hitSet.add('c'); g.holding.clubbed++; } self.emit('impact', { men: hits, club: !!club, sweet }); } },
     grab() { const { g, crowd } = self, m = crowd.grab(g, self.input.aim); if (m) { g.holding = m; m.clubbed = 0; self.rescue = 0; self.stats.grabs++; } self.emit(m ? 'grab' : 'grabMiss', { man: m }); },
     release() { const { g, crowd, input } = self, m = g.holding; if (!m) return; g.holding = null; const a = input.aim, v = MOVES.throw.speed; self.stats.thrown++; crowd.release(m, sin(a) * v, clamp(4.8 - (input.pitch || 0) * 9, 2, 11), cos(a) * v, H); self.emit('throw', { man: m }); },
     jump() { const { g, input } = self, go = input.mx || input.mz, a = go ? atan2(input.mx, input.mz) : g.yaw, k = go ? (input.run ? 9 : 6.5) : 2; g.vy = 9.4; g.vx = sin(a) * k; g.vz = cos(a) * k; self.emit('jump'); },

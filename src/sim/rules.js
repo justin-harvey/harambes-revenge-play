@@ -12,8 +12,10 @@ export const GORILLA = {
 };
 // dmg against toughness (MEN.toughness). Anything short of a knockout still floors him; he gets up, and it adds up
 export const MOVES = {
-  punch:   { dmg: 2, splash: .5, reach: 1.20, maxMen: 3 },          // first man takes it in full, anyone else in the way is only floored
-  club:    { dmg: 3, splash: 1, reach: 2.30, maxMen: 9, uses: 5 },            // swinging a man at other men; he lasts 5 swings
+  punch:   { dmg: 2, splash: .5, reach: 1.25, maxMen: 3, sweep: 2.5 },  // first man takes it in full, anyone else in its path is only floored. sweep: sideways push along the arm's path
+  club:    { dmg: 3, splash: 1, maxMen: 9, uses: 5,                        // swinging a man at other men; he lasts 5 swings
+             body: .9, top: 2.2, hand: 1.2,                                // the swung man's body hits whoever it passes within this of (below this height), all the way round; his hands-end hits within hand
+             push: [14, .8, 30], out: .45, lift: .08, sweet: 11 },         // a windmill: men fly the way his body was moving (out: share bent away from the gorilla), at push[0] + body speed * push[1], up to push[2]. sweet: body speed (m/s) of a well-timed swing
   grab:    { reach: 3.5, cone: .35 },
   throw:   { dmg: 4, speed: 21, bowlDmg: 2, bowlMax: 8, bowlMin: 3.4 },        // a thrown man flattens whoever he hits...
   bowl:    { dmg: .25, max: 2 },                                            // ...a merely flying one only floors them
