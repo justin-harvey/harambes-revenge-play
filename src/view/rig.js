@@ -45,4 +45,4 @@ export function patch(mat, geoData, bones, uniforms = {}, h = {}) {
   };
   mat.customProgramCacheKey = () => h.key || 'rig'; return mat;
 }
-export function depthMaterial(geoData, bones) { return patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), geoData, bones, {}, { key: 'rigdepth', depth: true }); }
+export function depthMaterial(geoData, bones, uniforms = {}, h = {}) { return patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), geoData, bones, uniforms, { key: h.key || 'rigdepth', depth: true, vpars: h.vpars, vert: h.vert }); }

@@ -26,23 +26,55 @@ export class Ragdolls {
     LINK.forEach(([a, b], k) => this.len[i*LINK.length+k] = d(a, b));
     MINS.forEach(([a, b, f], k) => this.min[i*MINS.length+k] = d(a, b) * f);
   }
-  // go limp from the current animated pose with a world velocity; spin tumbles him
-  enter(i, jp, jo, Q, headQ, vx, vy, vz, spin = 0) {
-    const { p, q } = this, o = i*NP*3;
+  // go limp from the current animated pose with a world velocity; spin yaws, pitch flips forward/back
+  enter(i, jp, jo, Q, headQ, vx, vy, vz, spin = 0, pitch = 0) {
+    const { p } = this, o = i*NP*3;
     for (let a = 0; a < NP; a++) {
       const j = (jo + JOINT[a]) * 3, k = o + a*3; p[k] = jp[j]; p[k+1] = jp[j+1]; p[k+2] = jp[j+2];
       if (a === 4) { qrot(v, 0, Q, headQ, 0, .10, .01); p[k] += v[0]; p[k+1] += v[1]; p[k+2] += v[2]; }
       if (p[k+1] < RAD[a]) p[k+1] = RAD[a];
     }
-    this.on[i] = 1; this.pin[i] = -1; this.maxHit[i] = 0; this.kick(i, vx, vy, vz, spin);
+    this.on[i] = 1; this.pin[i] = -1; this.maxHit[i] = 0; this.kick(i, vx, vy, vz, spin, pitch);
   }
   leave(i) { this.on[i] = 0; this.pin[i] = -1; }
   asleep(i) { return this.sleep[i] > .7; }
-  kick(i, vx, vy, vz, spin = 0) {
-    const { p, q } = this, o = i*NP*3, cx = p[o], cy = p[o+1], cz = p[o+2], r = () => (random() - .5) * (1.5 + Math.abs(spin) * .4);
-    for (let a = 0; a < NP; a++) { const k = o + a*3, f = 1 + (p[k+1] - cy) * .35, dx = p[k] - cx, dz = p[k+2] - cz;
-      q[k] = p[k] - (vx*f - dz*spin + r())*H; q[k+1] = p[k+1] - (vy + r())*H; q[k+2] = p[k+2] - (vz*f + dx*spin + r())*H; }
+  kick(i, vx, vy, vz, spin = 0, pitch = 0) {
+    const { p, q } = this, o = i*NP*3, cx = p[o], cy = p[o+1], cz = p[o+2];
+    const hl = Math.hypot(vx, vz), tx = hl > .05 ? vx / hl : 0, tz = hl > .05 ? vz / hl : 1;
+    const r = () => (random() - .5) * (1.5 + Math.abs(spin) * .35 + Math.abs(pitch) * .2);
+    for (let a = 0; a < NP; a++) {
+      const k = o + a*3, dy = p[k+1] - cy, f = 1 + dy * .32, dx = p[k] - cx, dz = p[k+2] - cz;
+      const fwd = dx * tx + dz * tz;
+      q[k] = p[k] - (vx*f - dz*spin - dy*pitch*tx + r())*H;
+      q[k+1] = p[k+1] - (vy + fwd*pitch*.65 + r())*H;
+      q[k+2] = p[k+2] - (vz*f + dx*spin - dy*pitch*tz + r())*H;
+    }
     this.sleep[i] = 0;
+  }
+  // Deterministic alive limb flailing (no RNG): mode 1 = held struggle, mode 2 = airborne windmill
+  flail(i, t, mode) {
+    const o = i * NP * 3, pin = this.pin[i], ph = i * 1.73, p = this.p;
+    const s = mode === 1 ? 1.0 : .62;
+    const wAmp = 9.0 * s * H * H, aAmp = 12.0 * s * H * H;
+    const f1 = mode === 1 ? 15.0 : 12.0, f2 = mode === 1 ? 17.5 : 13.5;
+    for (let side = 0; side < 2; side++) {
+      const sg = side ? -1 : 1, sp = ph + side * 2.1;
+      const wi = 7 + side;
+      if (pin !== wi) {
+        const k = o + wi * 3;
+        p[k] += Math.sin(t * f1 + sp) * wAmp * sg;
+        p[k+1] += Math.cos(t * (f1 * 1.13) + sp) * wAmp * .85;
+        p[k+2] += Math.cos(t * (f1 * .91) + sp) * wAmp * .65;
+      }
+      const ai = 11 + side;
+      if (pin !== ai) {
+        const k = o + ai * 3;
+        p[k] += Math.cos(t * f2 + sp) * aAmp * .75 * sg;
+        p[k+1] += Math.sin(t * (f2 * 1.07) + sp) * aAmp * .6;
+        p[k+2] += Math.sin(t * f2 + sp + 1.0) * aAmp * .85;
+      }
+    }
+    if (mode === 1) this.sleep[i] = 0;
   }
   speed(i) { const k = i*NP*3, { p, q } = this; return Math.hypot(p[k]-q[k], p[k+1]-q[k+1], p[k+2]-q[k+2]) * 60; }
   vel(i, out) { const k = i*NP*3, { p, q } = this; for (let c = 0; c < 3; c++) out[c] = (p[k+c] + p[k+c+6] - q[k+c] - q[k+c+6]) * 30; return out; }
@@ -54,7 +86,7 @@ export class Ragdolls {
       if (!this.on[i]) continue; const o = i*NP*3;
       if (this.asleep(i)) { const x = p[o], z = p[o+2]; let w = false; for (const s of spheres) if (s[1] - s[3] < .5 && (s[0]-x)**2 + (s[2]-z)**2 < (s[3]+.5)**2) w = true; if (!w) continue; this.sleep[i] = .4; }
       live.push(i); let mv = 0;
-      for (let a = 0; a < NP; a++) { const k = o + a*3; let dx = (p[k]-q[k])*.994, dy = (p[k+1]-q[k+1])*.994, dz = (p[k+2]-q[k+2])*.994; const sp = dx*dx + dy*dy + dz*dz;
+      for (let a = 0; a < NP; a++) { const k = o + a*3; const dp = p[k+1] < RAD[a] + .04 ? .986 : .994; let dx = (p[k]-q[k])*dp, dy = (p[k+1]-q[k+1])*dp, dz = (p[k+2]-q[k+2])*dp; const sp = dx*dx + dy*dy + dz*dz;
         if (sp > .25) { const f = .5/Math.sqrt(sp); dx *= f; dy *= f; dz *= f; } mv += sp;
         q[k] = p[k]; q[k+1] = p[k+1]; q[k+2] = p[k+2]; p[k] += dx; p[k+1] += dy + G*H*H; p[k+2] += dz; }
       if (this.pin[i] < 0 && mv / NP < 2.5e-5) this.sleep[i] += H; else this.sleep[i] = Math.max(0, this.sleep[i] - H*2);
@@ -71,21 +103,59 @@ export class Ragdolls {
         this.hinges(o);
         if (pin >= 0) { const k = o+pin*3; p[k] = this.pinPos[i*3]; p[k+1] = this.pinPos[i*3+1]; p[k+2] = this.pinPos[i*3+2]; }
         for (let a = 0; a < NP; a++) { const k = o+a*3, r = RAD[a];
-          if (p[k+1] < r) { const hit = (q[k+1]-p[k+1])*60; if (it === 0 && a < 5 && hit > this.maxHit[i]) this.maxHit[i] = hit;
-            p[k+1] = r; q[k] += (p[k]-q[k])*.16; q[k+2] += (p[k+2]-q[k+2])*.16; q[k+1] = hit > 3 && it === 0 ? r - hit*.25*H : Math.min(q[k+1], r); }
+          if (p[k+1] < r) {
+            const hit = (q[k+1]-p[k+1])*60;
+            if (it === 0 && a < 5 && hit > this.maxHit[i]) this.maxHit[i] = hit;
+            const hx = p[k] - q[k], hz = p[k+2] - q[k+2];
+            const fric = hx*hx + hz*hz < 2.5e-4 ? .42 : .14;
+            p[k+1] = r; q[k] += hx * fric; q[k+2] += hz * fric;
+            if (hit > 3.2 && it === 0) {
+              const e = clamp(.18 + (hit - 3.2) * .015, .18, .30);
+              q[k+1] = r - hit * e * H;
+              if (a < 5) { q[k] -= hx * .08; q[k+2] -= hz * .08; }
+            } else {
+              q[k+1] = Math.min(q[k+1], r);
+            }
+          }
           if (pin < 0) for (const s of spheres) { const dx = p[k]-s[0], dy = p[k+1]-s[1], dz = p[k+2]-s[2], R = s[3]+r*.6, d2 = dx*dx+dy*dy+dz*dz; if (d2 < R*R) { const d = Math.sqrt(d2)+1e-6, f = (R-d)/d*.6; p[k] += dx*f; p[k+1] += Math.max(dy*f, -.02); p[k+2] += dz*f; } } }
       }
       if (it & 1) for (const [key, c] of cells) for (const off of [0, 1, 1023, 1024, 1025]) { const e = off ? cells.get(key+off) : c; if (e) for (let a = 0; a < c.length; a++) for (let b = off ? 0 : a+1; b < e.length; b++) this.pair(c[a], e[b]); }
     }
   }
-  // torso-vs-torso spheres (hip middle, shoulder middle): this is what makes piles of men
+  // torso-vs-torso & head-vs-shoulder spheres with momentum transfer: makes weightier piles
   pair(i, j) {
-    const { p } = this, a = i*NP*3, b = j*NP*3, R = .27;
-    for (let s = 0; s < 2; s++) for (let t = 0; t < 2; t++) { const k = a+s*6, l = b+t*6, dx = (p[l]+p[l+3]-p[k]-p[k+3])*.5, dy = (p[l+1]+p[l+4]-p[k+1]-p[k+4])*.5, dz = (p[l+2]+p[l+5]-p[k+2]-p[k+5])*.5, d2 = dx*dx+dy*dy+dz*dz;
-      if (d2 > R*R || d2 < 1e-9) continue; const f = (Math.sqrt(d2)-R)/Math.sqrt(d2)*.4;
-      for (let c = 0; c < 6; c += 3) { p[k+c] += dx*f; p[k+c+1] += dy*f; p[k+c+2] += dz*f; p[l+c] -= dx*f; p[l+c+1] -= dy*f; p[l+c+2] -= dz*f; } }
+    const { p, q } = this, a = i*NP*3, b = j*NP*3, R = .28;
+    for (let s = 0; s < 2; s++) for (let t = 0; t < 2; t++) {
+      const k = a+s*6, l = b+t*6;
+      const dx = (p[l]+p[l+3]-p[k]-p[k+3])*.5, dy = (p[l+1]+p[l+4]-p[k+1]-p[k+4])*.5, dz = (p[l+2]+p[l+5]-p[k+2]-p[k+5])*.5;
+      const d2 = dx*dx+dy*dy+dz*dz;
+      if (d2 > R*R || d2 < 1e-9) continue;
+      const d = Math.sqrt(d2), nx = dx/d, ny = dy/d, nz = dz/d, f = (d-R)/d*.4;
+      const lift = dy > 0 ? .012 : -.012;
+      for (let c = 0; c < 6; c += 3) { p[k+c] += dx*f; p[k+c+1] += dy*f - lift; p[k+c+2] += dz*f; p[l+c] -= dx*f; p[l+c+1] -= dy*f + lift; p[l+c+2] -= dz*f; }
+      const vix = (p[k]-q[k]+p[k+3]-q[k+3])*.5, viy = (p[k+1]-q[k+1]+p[k+4]-q[k+4])*.5, viz = (p[k+2]-q[k+2]+p[k+5]-q[k+5])*.5;
+      const vjx = (p[l]-q[l]+p[l+3]-q[l+3])*.5, vjy = (p[l+1]-q[l+1]+p[l+4]-q[l+4])*.5, vjz = (p[l+2]-q[l+2]+p[l+5]-q[l+5])*.5;
+      const rv = (vjx-vix)*nx + (vjy-viy)*ny + (vjz-viz)*nz;
+      if (rv < 0) {
+        const imp = rv * .30;
+        for (let c = 0; c < 6; c += 3) { q[k+c] -= nx*imp; q[k+c+1] -= ny*imp; q[k+c+2] -= nz*imp; q[l+c] += nx*imp; q[l+c+1] += ny*imp; q[l+c+2] += nz*imp; }
+        if (-rv * 60 > 1.8) { this.sleep[i] = 0; this.sleep[j] = 0; }
+      }
+    }
+    // head vs shoulder midpoint clearance
+    const Rh = .22;
+    for (let dir = 0; dir < 2; dir++) {
+      const hi = dir ? b+12 : a+12, si = dir ? a+6 : b+6;
+      const dx = (p[si]+p[si+3])*.5 - p[hi], dy = (p[si+1]+p[si+4])*.5 - p[hi+1], dz = (p[si+2]+p[si+5])*.5 - p[hi+2];
+      const d2 = dx*dx+dy*dy+dz*dz;
+      if (d2 > Rh*Rh || d2 < 1e-9) continue;
+      const f = (Math.sqrt(d2)-Rh)/Math.sqrt(d2)*.35;
+      p[hi] += dx*f; p[hi+1] += dy*f; p[hi+2] += dz*f;
+      p[si] -= dx*f*.5; p[si+1] -= dy*f*.5; p[si+2] -= dz*f*.5;
+      p[si+3] -= dx*f*.5; p[si+4] -= dy*f*.5; p[si+5] -= dz*f*.5;
+    }
   }
-  // knees only fold back, elbows only fold forward, thighs don't swing far behind the hips
+  // knees only fold back, elbows only fold forward, head won't snap back, arms clear chest
   hinges(o) {
     const p = this.p, xx = p[o]-p[o+3], xy = p[o+1]-p[o+4], xz = p[o+2]-p[o+5], ux = p[o+6]+p[o+9]-p[o]-p[o+3], uy = p[o+7]+p[o+10]-p[o+1]-p[o+4], uz = p[o+8]+p[o+11]-p[o+2]-p[o+5];
     let fx = xy*uz-xz*uy, fy = xz*ux-xx*uz, fz = xx*uy-xy*ux; const l = 1/(Math.hypot(fx, fy, fz)+1e-6); fx *= l; fy *= l; fz *= l;
@@ -95,6 +165,21 @@ export class Ragdolls {
       let d = mid(k, h, a); if (d < .01) { d = (.01-d)*.35; push(k, d); push(a, -d); }
       d = mid(k, h, h); if (d < -.14) push(k, (-.14-d)*.5);
       d = mid(e, S, w); if (d > -.005) { d = (-.005-d)*.3; push(e, d); push(w, -d); } }
+    // Head/neck anti-hyperextension
+    const ul = 1/(Math.hypot(ux, uy, uz)+1e-6), tx = ux*ul, ty = uy*ul, tz = uz*ul;
+    const sx = (p[o+6]+p[o+9])*.5, sy = (p[o+7]+p[o+10])*.5, sz = (p[o+8]+p[o+11])*.5;
+    const h = o+12, hdx = p[h]-sx, hdy = p[h+1]-sy, hdz = p[h+2]-sz;
+    const hUp = hdx*tx + hdy*ty + hdz*tz;
+    if (hUp < .08) { const c = (.08-hUp)*.45; p[h] += tx*c; p[h+1] += ty*c; p[h+2] += tz*c; }
+    const hFwd = hdx*fx + hdy*fy + hdz*fz;
+    if (hFwd < -.14) { push(h, (-.14-hFwd)*.45); }
+    // Arm-vs-torso clearance so elbows & wrists splay outside the chest
+    const cx = sx*.65 + (p[o]+p[o+3])*.175, cy = sy*.65 + (p[o+1]+p[o+4])*.175, cz = sz*.65 + (p[o+2]+p[o+5])*.175;
+    const rc = .20, rc2 = rc*rc;
+    for (const a of [5, 6, 7, 8]) {
+      const k = o + a*3, dx = p[k]-cx, dy = p[k+1]-cy, dz = p[k+2]-cz, d2 = dx*dx+dy*dy+dz*dz;
+      if (d2 < rc2 && d2 > 1e-8) { const d = Math.sqrt(d2), f = (rc-d)/d*.45; p[k] += dx*f; p[k+1] += dy*f; p[k+2] += dz*f; }
+    }
   }
   // read particles back as canonical bone quaternions + pelvis position
   toPose(i, Q, qo, pos) {

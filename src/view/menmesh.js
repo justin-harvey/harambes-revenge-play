@@ -18,6 +18,7 @@ export class CrowdMesh {
     this.look = new Float32Array(MAX * 12); this.lookTex = new THREE.DataTexture(this.look, 3, MAX, THREE.RGBAFormat, THREE.FloatType); this.lookTex.needsUpdate = true;
     pack.info.men.forEach((m, v) => {
       const gs = makeGeometries(pack, m, MAX);
+      for (const g of gs) { const yo = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1); yo.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iYOff', yo); }
       const lum = m.lum.length >= 8 ? m.lum : [...m.lum, .4, .08];
       const eyeC = m.eyeC ? new THREE.Vector3(...m.eyeC) : new THREE.Vector3(.032, m.height * .915, .08);
       const uniforms = {
@@ -27,8 +28,8 @@ export class CrowdMesh {
       };
       const mat = patch(new THREE.MeshStandardMaterial({ roughness: .82, metalness: 0, side: THREE.DoubleSide }), gs[0].userData, this.bones, uniforms, {
         key: 'man2',
-        vpars: 'varying vec2 vU; varying float vPart; flat varying int vId; varying vec3 vRest, vRN;',
-        vert: 'vU = uv; vPart = part; vId = int(iId + .5); vRest = restP; vRN = normal;',
+        vpars: 'attribute float iYOff; varying vec2 vU; varying float vPart; flat varying int vId; varying vec3 vRest, vRN;',
+        vert: 'transformed.y += iYOff; vU = uv; vPart = part; vId = int(iId + .5); vRest = restP; vRN = normal;',
         fpars: `uniform highp sampler2DArray atlas; uniform float layer; uniform highp sampler2D lookTex; uniform float lum[8];
           uniform vec3 uEyeC; uniform float uNeckY, uWaistY, uMouthY;
           varying vec2 vU; varying float vPart; flat varying int vId; varying vec3 vRest, vRN;
@@ -183,22 +184,32 @@ export class CrowdMesh {
           roughnessmap_fragment: 'float roughnessFactor = clamp(gRough, .04, .98);',
         },
       });
-      const dep = depthMaterial(gs[0].userData, this.bones);
+      const dep = depthMaterial(gs[0].userData, this.bones, {}, { key: 'mandepth', vpars: 'attribute float iYOff;', vert: 'transformed.y += iYOff;' });
       this.lods.push(gs.map((g, l) => { const me = new THREE.Mesh(g, mat); me.frustumCulled = false; me.receiveShadow = true; me.castShadow = false; this.group.add(me); return g; }));
-      const sg = gs[1].clone(); sg.userData = gs[0].userData; sg.boundingSphere = gs[0].boundingSphere; const id = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1); id.setUsage(THREE.DynamicDrawUsage); sg.setAttribute('iId', id); sg.instanceCount = 0;
+      const sg = gs[1].clone(); sg.userData = gs[0].userData; sg.boundingSphere = gs[0].boundingSphere; const id = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1); id.setUsage(THREE.DynamicDrawUsage); sg.setAttribute('iId', id); const syo = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1); syo.setUsage(THREE.DynamicDrawUsage); sg.setAttribute('iYOff', syo); sg.instanceCount = 0;
       const sm = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); sm.customDepthMaterial = dep; sm.castShadow = true; sm.frustumCulled = false; sm.layers.set(0);
       sm.onBeforeRender = () => {}; this.group.add(sm); (this.shadow ||= []).push(sg); sm.material = patch(sm.material, gs[0].userData, this.bones, {}, { key: 'mannull', depth: true, vert: 'transformed = vec3(0.);' });
     });
   }
   setLook(i, { shirt, amt, hair, skin, pants, dirt }) { this.look.set([...shirt, amt, ...hair, skin, ...pants, dirt], i * 12); this.lookTex.needsUpdate = true; }
   setDirt(i, d) { if (d > this.look[i*12+11] + .04) { this.look[i*12+11] = d; this.lookTex.needsUpdate = true; } }
-  // men: [{i, variant, x,y,z}] -> sort into LOD buckets and cull
-  submit(men, cam, frustum, nearDist) {
+  // men: [{i, variant, x,y,z}] -> sort into LOD buckets, conform Y to craters, and cull
+  submit(men, cam, frustum, nearDist, heightAt) {
     for (const l of this.lods) for (const g of l) g.instanceCount = 0; for (const g of this.shadow) g.instanceCount = 0;
-    const s = this._s ||= new THREE.Sphere(); const put = (g, i) => { g.attributes.iId.array[g.instanceCount++] = i; };
-    for (const m of men) { if (m.hidden) continue; const d = Math.hypot(m.cx - cam.x, m.cy - cam.y, m.cz - cam.z); if (d < 34) put(this.shadow[m.variant], m.i);
-      s.center.set(m.cx, m.cy, m.cz); s.radius = 1.3; if (frustum.intersectsSphere(s)) put(this.lods[m.variant][d < nearDist ? 0 : 1], m.i); }
-    for (const l of this.lods) for (const g of l) { g.attributes.iId.needsUpdate = true; } for (const g of this.shadow) g.attributes.iId.needsUpdate = true;
+    const s = this._s ||= new THREE.Sphere();
+    const put = (g, i, yOff) => { const k = g.instanceCount++; g.attributes.iId.array[k] = i; g.attributes.iYOff.array[k] = yOff; };
+    for (const m of men) {
+      if (m.hidden) continue;
+      const d = Math.hypot(m.cx - cam.x, m.cy - cam.y, m.cz - cam.z);
+      const yOff = !heightAt || m.state === 'climb' || m.state === 'held' || m.state === 'jump'
+        ? 0
+        : heightAt(m.cx, m.cz) * Math.max(0, Math.min(1, 1 - Math.max(0, m.cy - 1.15) * .65));
+      if (d < 34) put(this.shadow[m.variant], m.i, yOff);
+      s.center.set(m.cx, m.cy + yOff, m.cz); s.radius = 1.3;
+      if (frustum.intersectsSphere(s)) put(this.lods[m.variant][d < nearDist ? 0 : 1], m.i, yOff);
+    }
+    for (const l of this.lods) for (const g of l) { g.attributes.iId.needsUpdate = true; g.attributes.iYOff.needsUpdate = true; }
+    for (const g of this.shadow) { g.attributes.iId.needsUpdate = true; g.attributes.iYOff.needsUpdate = true; }
     this.bones.flush();
   }
 }

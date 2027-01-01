@@ -29,10 +29,17 @@ export class Crowd {
   alive(m) { return m.state !== 'ko'; }
   standing(m) { const s = m.state; return s !== 'ko' && s !== 'rag' && s !== 'held' && s !== 'climb'; }
   // knock a man over. Returns true if it KO'd him
-  hit(m, vx, vy, vz, dmg, how, ev, spin = 0) {
-    ev.hit?.(m, how); if (m.state === 'ko') { this.rag.kick(m.i, vx, vy, vz, spin); return false; }
+  hit(m, vx, vy, vz, dmg, how, ev, spin = 0, pitch = 0) {
+    if (pitch === 0) {
+      if (how === 'punch' || how === 'club') pitch = rnd(5, 10);
+      else if (how === 'slam') pitch = rnd(-9, 9);
+      else if (how === 'trample') pitch = rnd(-9, -5);
+      else if (how === 'throw' || how === 'bowl') pitch = rnd(5, 11);
+      else if (how === 'shake') pitch = rnd(-8, 8);
+    }
+    ev.hit?.(m, how); if (m.state === 'ko') { this.rag.kick(m.i, vx, vy, vz, spin, pitch); return false; }
     if (m.seatId >= 0) { this.seat[m.seatId] = -1; m.seatId = -1; }
-    if (this.rag.on[m.i]) this.rag.kick(m.i, vx, vy, vz, spin); else this.rag.enter(m.i, this.JP, m.i*NB, this.Q, (m.i*NB+B.head)*4, vx, vy, vz, spin);
+    if (this.rag.on[m.i]) this.rag.kick(m.i, vx, vy, vz, spin, pitch); else this.rag.enter(m.i, this.JP, m.i*NB, this.Q, (m.i*NB+B.head)*4, vx, vy, vz, spin, pitch);
     m.hp -= dmg; m.last = how; if (dmg > 0) { this.mob.learn(how, dmg / 2); this.witness(m, .05 * dmg); } m.state = 'rag'; m.ragT = 0; m.flying = hypot(vx, vz) > 5; m.bowled = 0; m.jaw = .9;
     if (m.hp <= 0) { m.state = 'ko'; this.left--; ev.ko(m, how); return true; } return false;
   }
@@ -49,8 +56,17 @@ export class Crowd {
     const cells = this.grid, pr = min(.98, .75 + this.mob.spread * .1); cells.clear(); for (const m of standing) { const k = (Math.floor(m.x)+64)*256 + Math.floor(m.z)+64, c = cells.get(k); if (c) c.push(m); else cells.set(k, [m]); }
     for (const [k, c] of cells) for (const o of [0, 1, 255, 256, 257]) { const e = o ? cells.get(k+o) : c; if (!e) continue; for (let a = 0; a < c.length; a++) for (let b = o ? 0 : a+1; b < e.length; b++) { const p = c[a], q = e[b], dx = q.x-p.x, dz = q.z-p.z, d = hypot(dx, dz) + 1e-4; const R = p.state === 'ring' && q.state === 'ring' ? pr : .75; if (d < R) { const f = (R-d)/d*.25; p.x -= dx*f; p.z -= dz*f; q.x += dx*f; q.z += dz*f; } } }
     if (!g.air || g.y < 1) for (const m of standing) { if (m.state === 'jump') continue; const dx = m.x-g.x, dz = m.z-g.z, d = hypot(dx, dz) + 1e-4; if (d < 1.25) { const into = (g.vx*dx + g.vz*dz)/d; if (canTrample(g.running, g.speed, into)) { const f = g.speed*.85; this.hit(m, g.vx*.7 + dx/d*f*.5, rnd(3, 6), g.vz*.7 + dz/d*f*.5, MOVES.trample.dmg, 'trample', ev, rnd(-9, 9)); ev.trample(m); } else { m.x = g.x + dx/d*1.25; m.z = g.z + dz/d*1.25; } } }
-    // ragdolls
-    const S = g.spheres(), rag = this.rag; this.acc = min((this.acc || 0) + dt, .05); while (this.acc >= 1/60) { this.acc -= 1/60; rag.step(S); }
+    // ragdolls (with alive limb flailing for held/airborne men)
+    const S = g.spheres(), rag = this.rag; this.acc = min((this.acc || 0) + dt, .05);
+    while (this.acc >= 1/60) {
+      this.acc -= 1/60;
+      for (const m of this.men) {
+        if (!rag.on[m.i]) continue;
+        if (m.state === 'held' && !m.wasKo) rag.flail(m.i, t, 1);
+        else if (m.state === 'rag' && m.cy > .65 && m.ragT < 1.2) rag.flail(m.i, t, 2);
+      }
+      rag.step(S);
+    }
     for (const i of rag.live) { const m = this.men[i], o = i*39, p = rag.p; if (rag.maxHit[i] > 4) { ev.thud(m, rag.maxHit[i], p[o], p[o+2]); rag.maxHit[i] = 0; } else rag.maxHit[i] = 0;
       if (m.flying && m.state !== 'held') { rag.vel(i, v3); const s = hypot(v3[0], v3[2]); if (s < MOVES.throw.bowlMin) { m.flying = false; continue; } for (const q of standing) if (m.bowled < (m.thrown ? MOVES.throw.bowlMax : MOVES.bowl.max) && this.standing(q) && (q.x-p[o])**2 + (q.z-p[o+2])**2 < .8 && p[o+1] < 1.7) { if (this.hit(q, v3[0]*.75, rnd(2, 4), v3[2]*.75, m.thrown ? MOVES.throw.bowlDmg : MOVES.bowl.dmg, 'bowl', ev, rnd(-8, 8))) m.bowl = (m.bowl || 0) + 1; m.bowled++; ev.bowl(m, q); } } }
     for (const m of this.men) this.animate(m, dt, t, g, ev, mode);

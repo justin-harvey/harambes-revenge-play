@@ -77,3 +77,21 @@ export const koScore = (how, combo) => Math.round((KO_POINTS[how] ?? 100) * (1 +
 export const finalScore = s => Math.round(s.score * (s.won ? 1 + clamp01((240 - s.t) / 240) + Math.max(0, s.hp) / 200 : 1));
 export const RANKS = [[0, 'Zoo exhibit'], [4000, 'Angry houseplant'], [8000, 'Mid-sized primate'], [13000, 'Silverback'], [20000, 'Natural disaster'], [30000, 'Harambe']];
 export const rank = score => RANKS.reduce((r, [min, name]) => score >= min ? name : r, RANKS[0][1]);
+
+// ---- Stream D: modes ----
+// classic: the game above, untouched. daily: one crowd per UTC day, always on Normal, so results compare.
+// endless: he starts against a smaller crowd and reinforcements keep coming; only his knockout ends it.
+export const MODES = { classic: { label: 'Classic' }, daily: { label: 'Daily crowd', difficulty: 'normal', rivals: false }, endless: { label: 'Endless' } };
+export const ENDLESS = {
+  start: 40, maxAlive: 60,                   // men standing at the bell, and never more than this at once (the meshes hold 100)
+  size: 10, grow: 2,                         // reinforcement n brings size + grow * (n - 1) men, if there is room
+  interval: 22, intervalMin: 11, intervalDrop: 1.5, // seconds between reinforcements, shrinking each time
+  breather: 3,                               // clear the field and the next lot arrive this soon
+  entry: 18.5, spread: .7,                   // they walk in from the treeline, in a clump this many radians wide
+  ramp: .08, rampMax: 3,                     // the men's damage and pressure grow this much per reinforcement, up to this multiple: even Easy ends
+};
+export const RIVALS = { keep: 3, nerve: .07, grudgeMax: 4, nameMax: 60 }; // rivals remembered, nerve per grudge (capped), longest name accepted
+export const endlessSize = (n, left) => Math.max(0, Math.min(ENDLESS.size + ENDLESS.grow * (n - 1), ENDLESS.maxAlive - left));
+export const endlessGap = n => Math.max(ENDLESS.intervalMin, ENDLESS.interval - (n - 1) * ENDLESS.intervalDrop);
+export const endlessRamp = n => Math.min(ENDLESS.rampMax, 1 + n * ENDLESS.ramp);
+export const rivalNerve = grudge => RIVALS.nerve * Math.min(Math.max(1, grudge), RIVALS.grudgeMax);
