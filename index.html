@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Harambe's Revenge</title>
+<meta name="claude:search" content="Harambe's Revenge is a comedic 3D browser brawler that settles the meme: one gorilla against 100 men. You play the silverback in a jungle clearing, punching, grabbing, throwing, leaping and roaring while ragdolling men pile up. Keyboard and mouse, with touch controls. Also known as 100 men vs 1 gorilla.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<link rel="stylesheet" href="./style.css"><script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script></head>
+<body class="loading">
+<canvas id="c" aria-label="Game view"></canvas>
+<div id="hud" aria-hidden="true">
+  <div class="side l"><canvas id="face" width="220" height="220"></canvas><div class="col"><b>Harambe</b><div class="bar hp"><i id="hpg"></i><i id="hp"></i><span></span><span></span><span></span></div><div class="thin"><i id="st"></i></div></div></div>
+  <div class="side r"><div class="col"><b>Men left</b><div class="bar men"><i id="mb"></i></div><div class="thin"><i id="rc"></i></div></div><div id="num">100</div></div>
+  <div id="dot"></div><div id="shout"></div><div id="pop"></div><div id="warn"><kbd>E</kbd> Shake them off</div><div id="feed"></div>
+</div>
+<div id="touch"><div id="stick"><i></i></div><div id="btns"><button data-k="grab">Grab</button><button data-k="punch" class="big">Punch</button><button data-k="leap">Leap</button><button data-k="shake">Shake</button><button data-k="roar">Roar</button></div></div>
+<main id="menu">
+  <header><h1>Harambe’s<br>Revenge</h1><p id="sub">One gorilla. A hundred men who said they could take him.</p></header>
+  <section id="stats" hidden></section>
+  <div id="diff" role="group" aria-label="Difficulty"></div>
+  <div class="go"><button id="play" disabled><span id="pl">Loading</span><i id="pb"></i></button><button id="mute" class="ghost" aria-pressed="false">Sound on</button></div>
+  <section id="keys">
+    <div><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Move</div><div><span><kbd>Shift</kbd></span>Run</div>
+    <div><span><svg viewBox="0 0 44 62"><rect x="2" y="2" width="40" height="58" rx="20"/><path d="M22 15l5 6H17zM22 49l5-6H17zM8 32l6-5v10zM36 32l-6-5v10z"/></svg></span>Look around</div><div><span><svg viewBox="0 0 44 62"><rect x="2" y="2" width="40" height="58" rx="20"/><path d="M20.500 5v21H5v-4A17 17 0 0 1 20.500 5z"/></svg></span>Punch</div>
+    <div><span><svg viewBox="0 0 44 62"><rect x="2" y="2" width="40" height="58" rx="20"/><path d="M23.500 5v21H39v-4A17 17 0 0 0 23.500 5z"/></svg></span>Grab and throw</div><div><span><kbd>Space</kbd></span>Leap and slam</div>
+    <div><span><kbd>E</kbd></span>Shake off</div><div><span><kbd>F</kbd></span>Roar</div>
+  </section>
+</main>
+<script type="module" src="./src/view/main.js"></script>
+</body></html>
