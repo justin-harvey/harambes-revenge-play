@@ -85,7 +85,7 @@ function size() { const a = innerWidth / innerHeight; cam.aspect = a; const h = 
 function step(raw) {
   if (slowT > 0) { slowT -= raw; if (slowT <= 0) slow = 1; } if (freeze > 0) freeze -= raw; const dt = min(raw, 1/20) * slow * (freeze > 0 ? .06 : 1); T += dt; world.time.value = T;
   const playing = mode === 'play', I = M.input; let x = 0, z = 0; if (playing) { x = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) - st.x; z = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - st.y; const l = max(1, hypot(x, z)); x /= l; z /= l; }
-  I.mx = sin(C.yaw) * z + cos(C.yaw) * x; I.mz = cos(C.yaw) * z - sin(C.yaw) * x; I.run = !!(keys.ShiftLeft || keys.ShiftRight || st.run && sid !== null); I.aim = C.yaw; I.pitch = C.pitch;
+  I.mx = sin(C.yaw) * z + cos(C.yaw) * x; I.mz = cos(C.yaw) * z - sin(C.yaw) * x; I.run = !!(keys.ShiftLeft || keys.ShiftRight || st.run && sid !== null); I.aim = mode === 'title' ? g.yaw - .22 + sin(T * .55) * .24 : C.yaw; I.pitch = C.pitch;
   if (g.air) { airPeak = max(airPeak, g.y); impactVy = min(impactVy, g.vy); }
   M.step(dt); endT = M.endT; world.update(dt); debris.update(dt); gm.follow(g, mud = damp(mud, .8, .02, dt), dt, world.heightAt(g.x, g.z)); fx.update(dt, T, (x, z) => world.heightAt(x, z));
   const gone = 1 - crowd.left / MATCH.men; audio.music(dt, clamp(gone * .7 + (1 - g.hp / 100) * .4, 0, 1), playing);

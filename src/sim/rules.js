@@ -2,6 +2,13 @@
 // No graphics, no randomness, no state. docs/RULES.md explains the intent; test/rules.test.js holds them to it.
 export const MATCH = { men: 100, arena: 19.5, menArena: 20, introTime: 1.9, victoryRoar: .6, endDelay: 3.6, buffer: .22 }; // buffer: a button pressed this early still counts
 
+// The gorilla's gait. Walking is a lateral-sequence knuckle-walk; running is a transverse gallop: left foot, right foot,
+// left hand, right hand, then one flight with all four gathered under him. Planted hands and feet are pinned to the ground.
+export const GAIT = {
+  walkOff: [0, .50, .22, .72], gallopOff: [.60, .50, 0, .90],   // per limb (hand L, hand R, foot L, foot R): 1 - touchdown time, as a share of the stride
+  flight: .92,                                                   // the middle of the gallop's flight, as a share of the stride
+  reach: [.62, .62, .52, .52],                                   // a planted limb this far (model units) from its home lifts early rather than stretch
+};
 export const GORILLA = {
   hp: 100, regen: .25,               // hp per second while fighting
   stamina: 100, staminaRegen: 16, sprintCost: 19, leapCost: 35, recoverAt: 25, // run dry and you are "tired" until recoverAt

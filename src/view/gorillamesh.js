@@ -400,7 +400,13 @@ export class GorillaMesh {
     const U = this.u, c = (x, l) => Math.max(-l, Math.min(l, x));
     U.flash.value = g.hurt * 0.5;
     U.mud.value = mud;
-    U.lag.value.set(c(-g.vx * 0.07, 0.7), c(-g.vy * 0.05, 0.5), c(-g.vz * 0.07, 0.7));
+    const totalYaw = g.yaw + (g.cur?.cy || 0);
+    if (this._prevYaw === undefined) { this._prevYaw = totalYaw; this._angLag = 0; }
+    const dyaw = ((totalYaw - this._prevYaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    this._prevYaw = totalYaw;
+    const tAngLag = dt > 1e-4 ? c((-dyaw / dt) * 0.04, 0.28) : 0;
+    this._angLag += (tAngLag - this._angLag) * (1 - Math.exp(-12 * Math.max(dt, 0)));
+    U.lag.value.set(c(-g.vx * 0.07 + this._angLag, 0.7), c(-g.vy * 0.05, 0.5), c(-g.vz * 0.07, 0.7));
     const r = g.act === 'roar' ? 1 : g.hp < 30 ? 0.5 : 0;
     U.rage.value += (r - U.rage.value) * (1 - Math.exp(-5 * dt));
     const ty = g.air ? 0 : groundY;
