@@ -4,7 +4,8 @@ export const MATCH = { men: 100, arena: 19.5, menArena: 20, introTime: 1.9, vict
 
 export const GORILLA = {
   hp: 100, regen: .25,               // hp per second while fighting
-  stamina: 100, staminaRegen: 16, sprintCost: 19, leapCost: 18, recoverAt: 25, // run dry and you are "tired" until recoverAt
+  stamina: 100, staminaRegen: 16, sprintCost: 19, leapCost: 35, recoverAt: 25, // run dry and you are "tired" until recoverAt
+  // leapCost: stamina keeps regenerating through the ~1.3 s leap and landing (~21 back), so the cost must clearly beat that or slam-spam is free
   walk: 4.1, run: 9.2, slowPerClimber: .085, slowMaxClimbers: 7,
   armour: { roar: .4, leap: .4, shake: .5 },   // damage multiplier while doing this
   trampleSpeed: 6.3, trampleInto: 3.5,         // must be sprinting, and into the man rather than past him
