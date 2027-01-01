@@ -152,8 +152,9 @@ export const CROWDS = {
     rag: { rad: [.19, .15, .09, .035, .035, .035, .035], head: .05, bulk: 1.6, limb: .62 } },
 };
 
-// Levels. Classic is a run of them: win one and the next begins (MODES[kind].levels). Daily and endless are level 1 only.
-// Level 2: he climbs out of his exhibit and drops into the penguin glacier next door, and has to get out of the staff door.
+// Levels. Classic is a run of them: win one and the next begins (MODES[kind].levels). Daily and endless are the clearing (FIGHT_LEVEL) only.
+// Level 1: the zoo exhibit escape puzzle (src/sim/zoo.js): three ways out (lockpick, ramp, viewing glass).
+// Level 2: he breaks out of his exhibit and drops into the penguin glacier next door, and has to get out of the staff door.
 //   start, drop: where he lands (x, z) and from how high (m); he faces the door
 //   door: where it is (x, z); he is out when he is within reach of it and no penguin is standing within clear of it
 //   spawn: the box (x range, z range) the crowd starts in, between him and the door
@@ -161,11 +162,15 @@ export const CROWDS = {
 //   posts when he is within keepWake of the door
 //   hpFloor: he arrives with at least this much health, whatever the last level left him
 //   grip: how well he holds the ground, times the clearing's (ice: he takes longer to get going, stop and turn)
+// Level 3: the clearing against 100 men.
 export const LEVELS = [
   null,
-  { id: 'exhibit', label: 'The exhibit', crowd: 'men', next: 2 },
-  { id: 'glacier', label: 'The penguin glacier', card: 'He climbed out of his exhibit. Nobody had told him what was next door.', crowd: 'penguins', start: [0, -15.5], drop: 8,
+  { id: 'zoo', label: 'The zoo exhibit', puzzle: true, next: 2 },
+  { id: 'glacier', label: 'The penguin glacier', card: 'He broke out of his exhibit. Nobody had told him what was next door.', crowd: 'penguins', next: 3, start: [0, -15.5], drop: 8,
     door: { x: 0, z: 18.6, reach: 2.4, clear: 4.2 }, spawn: { x: [-13, 13], z: [-6, 15] },
     keepers: 20, keepAt: [1.6, 6], keepWake: 9, hpFloor: 60, grip: .4 },
+  { id: 'clearing', label: 'The clearing', card: 'Out through the staff door. Beyond the fence: a hundred men who said they could take him.', crowd: 'men', hpFloor: 60 },
 ];
+export const FIGHT_LEVEL = 3;
 export const levelOf = n => LEVELS[n] ? n : 1;
+export const fightLevelOf = n => LEVELS[n] && !LEVELS[n].puzzle ? n : FIGHT_LEVEL;

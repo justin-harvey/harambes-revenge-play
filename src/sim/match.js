@@ -24,7 +24,7 @@ const cleanRivals = a => (Array.isArray(a) ? a : []).filter(r => r && typeof r.n
 const num = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','), mmss = t => (t / 60 | 0) + ':' + String(t % 60 | 0).padStart(2, '0');
 // one plain-text line to paste anywhere: Harambe's Revenge · Daily 2026-12-31 · Won 1:34 · 82 hp · 24,310 pts · Silverback
 export function resultLine(s) {
-  const C = R.CROWDS[s.crowd] || R.CROWDS.men, p = ["Harambe's Revenge", s.level > 1 ? R.LEVELS[s.level]?.label : s.crowd && s.crowd !== 'men' ? 'vs ' + C.label : ''], how = s.won ? [(s.escaped ? 'Escaped ' : 'Won ') + mmss(s.t), Math.round(s.hp) + ' hp'] : ['Lost ' + mmss(s.t), s.left + ' ' + C.word + ' left'];
+  const C = R.CROWDS[s.crowd] || R.CROWDS.men, p = ["Harambe's Revenge", s.level && s.level !== R.FIGHT_LEVEL ? R.LEVELS[s.level]?.label : s.crowd && s.crowd !== 'men' ? 'vs ' + C.label : ''], how = s.won ? [(s.escaped ? 'Escaped ' : 'Won ') + mmss(s.t), Math.round(s.hp) + ' hp'] : ['Lost ' + mmss(s.t), s.left + ' ' + C.word + ' left'];
   if (s.kind === 'endless') p.push('Endless', R.DIFFICULTY[s.difficulty]?.label, 'Wave ' + (s.waves + 1), s.kos + ' flattened', mmss(s.t)); else if (s.kind === 'daily') p.push('Daily ' + s.date, ...how); else p.push(R.DIFFICULTY[s.difficulty]?.label, ...how);
   p.push(num(s.total || s.score) + ' pts', s.rank || R.rank(s.total || s.score)); return p.filter(Boolean).join(' · ');
 }
@@ -33,7 +33,7 @@ export class Match {
   // gorilla: { joints, matrices }. crowds: { men: pack, penguins: pack }, each { variants: [{ joints }], matrices, row(i) }; the
   // level says which one is in the fight (R.LEVELS). The older form, men: pack with crowd: its kind, still works, and puts
   // that crowd in the level 1 clearing (the penguin pilot, ?crowd=penguins).
-  constructor({ gorilla, men, crowds = {}, difficulty = 'normal', seed = 1, kind = 'classic', date = '', rivals = [], crowd = 'men', level = 1 }) {
+  constructor({ gorilla, men, crowds = {}, difficulty = 'normal', seed = 1, kind = 'classic', date = '', rivals = [], crowd = 'men', level = R.FIGHT_LEVEL }) {
     this.hooks = this.makeHooks(); this.fans = []; this.input = { mx: 0, mz: 0, run: false, aim: 0, pitch: 0 }; this.packs = { ...(men ? { [crowd]: men } : {}), ...crowds }; this.pilot = men && crowd !== 'men' ? crowd : '';
     this.crowds = {}; this.carry = { score: 0, kos: 0, t: 0 }; seedRng(seed); this.g = new Gorilla(gorilla); this.reset({ difficulty, seed, kind, date, rivals, level });
   }
@@ -42,8 +42,8 @@ export class Match {
   listen(fn) { this.fans.push(fn); }
   emit(name, data = {}) { for (const f of this.fans) f(name, data); }
   reset({ difficulty = this.difficulty, seed = this.seed, kind = this.kind, date = this.date, rivals = this.rivalsIn, level = this.level, carry = null } = {}) {
-    this.kind = R.MODES[kind] ? kind : 'classic'; this.level = R.MODES[this.kind].levels ? R.levelOf(level) : 1; this.L = R.LEVELS[this.level]; this.carry = carry || { score: 0, kos: 0, t: 0 };
-    this.crowd = this.crowdFor(this.level === 1 ? this.pilot || this.L.crowd : this.L.crowd); this.crowdKind = this.crowd.kind; const K = R.MODES[this.kind], endless = this.kind === 'endless'; this.date = String(date || ''); this.rivalsIn = cleanRivals(rivals); this.rivals = []; this.waveN = 0; this.waveT = 0;
+    this.kind = R.MODES[kind] ? kind : 'classic'; this.level = R.MODES[this.kind].levels ? R.fightLevelOf(level) : R.FIGHT_LEVEL; this.L = R.LEVELS[this.level]; this.carry = carry || { score: 0, kos: 0, t: 0 };
+    this.crowd = this.crowdFor(this.level === R.FIGHT_LEVEL ? this.pilot || this.L.crowd : this.L.crowd); this.crowdKind = this.crowd.kind; const K = R.MODES[this.kind], endless = this.kind === 'endless'; this.date = String(date || ''); this.rivalsIn = cleanRivals(rivals); this.rivals = []; this.waveN = 0; this.waveT = 0;
     if (K.difficulty) difficulty = K.difficulty; if (this.kind === 'daily') seed = dailySeed(this.date);
     this.difficulty = R.DIFFICULTY[difficulty] ? difficulty : 'normal'; this.diff = endless ? { ...R.DIFFICULTY[this.difficulty] } : R.DIFFICULTY[this.difficulty]; this.seed = seed; seedRng(seed); this.g.reset(); this.crowd.reset(this.diff, this.L); this.arrive();
     if (endless) this.bench(); if (K.rivals !== false && this.crowd.K.rivals) this.placeRivals(); this.rng = rngState();
