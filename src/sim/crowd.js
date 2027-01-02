@@ -1,12 +1,12 @@
 // 100 men as bodies: carries out what mind.js decides, keeps them out of each other's pockets, and hands limp ones to Ragdolls.
 // rig: { variants: [{ joints }], matrices, row(i) } – rest joints in, bone matrices out. No graphics here.
-import { B, NB } from './skeleton.js?v=314a2c5';
-import { Ragdolls, P } from './ragdoll.js?v=314a2c5';
-import { CLIPSETS, makeAlign, fkQuats, solve } from './manpose.js?v=314a2c5';
-import { clamp, lerp, damp, rnd, random, pick, wrap, qnlerp, qframe, qrot, smooth } from './math.js?v=314a2c5';
-import { makeNames } from './names.js?v=314a2c5';
-import { Mind, Mob, assignRoles, perceive, reflex, decide, willing, chooseSide, rushCall, bestDecoy, firstName, SAY } from './mind.js?v=314a2c5';
-import { MATCH, MEN, MOVES, DIFFICULTY, COOP, CROWDS, canTrample, strikeGap } from './rules.js?v=314a2c5';
+import { B, NB } from './skeleton.js?v=4a2126e';
+import { Ragdolls, P } from './ragdoll.js?v=4a2126e';
+import { CLIPSETS, makeAlign, fkQuats, solve } from './manpose.js?v=4a2126e';
+import { clamp, lerp, damp, rnd, random, pick, wrap, qnlerp, qframe, qrot, smooth } from './math.js?v=4a2126e';
+import { makeNames } from './names.js?v=4a2126e';
+import { Mind, Mob, assignRoles, perceive, reflex, decide, willing, chooseSide, rushCall, bestDecoy, firstName, SAY } from './mind.js?v=4a2126e';
+import { MATCH, MEN, MOVES, DIFFICULTY, COOP, CROWDS, STREET, canTrample, strikeGap } from './rules.js?v=4a2126e';
 const { hypot, atan2, sin, cos, max, min, abs, PI } = Math;
 const ATTACKING = new Set(['charge', 'flank', 'attack', 'rescue']);   // these hold an attack slot
 // men who can drop what they are doing to help a mate, and captains still in a position to give orders
@@ -17,6 +17,8 @@ const v3 = new Float32Array(3), w3 = new Float32Array(3), QT = new Float32Array(
 
 export class Crowd {
   // kind: a key of CROWDS in rules.js. The rig must be that kind's pack (assets/men or assets/penguins)
+  // a level can give the men its own edges (bound(m), instead of the round arena), and a home that moves with the gorilla (the street)
+  bound = null; home = false;
   constructor(rig, n = MATCH.men, kind = 'men') {
     this.kind = CROWDS[kind] ? kind : 'men'; this.K = CROWDS[this.kind]; this.clips = CLIPSETS[this.kind] || CLIPSETS.men;
     this.rig = rig; this.n = n; this.rag = new Ragdolls(n); this.Q = new Float32Array(n*NB*4); this.JP = new Float32Array(n*NB*3); this.E = new Float32Array(n*NB*3); this.RQ = new Float32Array(n*NB*4); this.men = [];
@@ -24,7 +26,7 @@ export class Crowd {
   }
   // stage: a level from LEVELS in rules.js, or nothing for the clearing (everyone in a loose ring round the middle)
   reset(diff = DIFFICULTY.normal, stage = null) {
-    this.stage = stage?.door ? stage : null;
+    this.stage = stage?.door || stage?.run ? stage : null;
     const K = this.K, nv = this.rig.variants.length, cap = K.captain >= 0 && K.captain < nv ? K.captain : -1, pool = [...Array(nv).keys()].filter(v => v !== cap);
     const names = makeNames(this.n, this.kind), roles = assignRoles(this.n); this.men = []; this.t = this.t0 = 0; this.launch = 0; this.strikeT = 0; this.left = this.n; this.climbers = 0; this.attacking = 0; this.mob = new Mob(diff); this.seat = Array(SEATS.length).fill(-1); this.E.fill(0);
     this.squads = []; this.heldSeen = null; this.tugT = 0; this.feints = 0; this.coop = { calls: 0, rescuers: 0, orders: 0, rushes: 0, rushMen: 0, leaderless: 0, decoys: 0, boosts: 0, boosted: 0, blows: 0, behind: 0 };
@@ -33,7 +35,7 @@ export class Crowd {
       const m = { i, variant, scale, name: names[i], mind: new Mind(roles[i]), x: sin(a)*r, z: cos(a)*r, yaw: a + PI, vx: 0, vz: 0, state: 'ring', clip: 'idle', seed: random(), phase: rnd(6.28), act: 0, hp: MEN.toughness[roles[i]] * K.tough, timer: rnd(1, 5), ringR: rnd(...MEN.ring), ringA: rnd(-.25, .25), y: 0, up: 0, cx: 0, cy: 1, cz: 0, ph: J[0][1] * scale, last: 'punch', hidden: false, seatId: -1, hitT: 0, jaw: 0, sp: 0 };
       m.first = firstName(m.name); m.orderT = lerp(...COOP.captain.every, m.seed); this.men.push(m); this.rag.leave(i); this.rag.setup(i, J, scale, K.rag);
     }
-    if (this.stage) this.placeOn(this.stage);
+    if (this.stage?.door) this.placeOn(this.stage);   // the street places its men itself (street.js)
   }
   alive(m) { return m.state !== 'ko'; }
   standing(m) { const s = m.state; return s !== 'ko' && s !== 'rag' && s !== 'held' && s !== 'climb'; }
@@ -162,9 +164,9 @@ export class Crowd {
       m.post = { x: D.x + sin(a) * r, z: D.z + cos(a) * r }; m.x = m.post.x; m.z = m.post.z; }
     for (const m of this.men) m.yaw = atan2(-m.x, -15 - m.z); }
   // keepers hold the door until he comes close to it
-  guarding(m, g) { const S = this.stage; return !!(S && m.post && hypot(g.x - S.door.x, g.z - S.door.z) > S.keepWake); }
+  guarding(m, g) { const S = this.stage; return !!(S && m.post && (S.run ? m.post.z - g.z > STREET.wake : hypot(g.x - S.door.x, g.z - S.door.z) > S.keepWake)); }
   // how many are standing in the doorway
-  inDoorway() { const S = this.stage; if (!S) return 0; let n = 0; for (const m of this.men) if (this.standing(m) && hypot(m.x - S.door.x, m.z - S.door.z) < S.door.clear) n++; return n; }
+  inDoorway() { const S = this.stage; if (!S?.door) return 0; let n = 0; for (const m of this.men) if (this.standing(m) && hypot(m.x - S.door.x, m.z - S.door.z) < S.door.clear) n++; return n; }
   think(m, dt, t, g, ev, mode) {
     const dx = g.x-m.x, dz = g.z-m.z, d = hypot(dx, dz) + 1e-4, face = atan2(dx, dz), M = m.mind; m.timer -= dt; m.jaw = max(0, m.jaw-dt);
     if (mode === 'lost') { this.go(m, m.x, m.z, 0, dt, face); m.clip = 'cheer'; return; }
@@ -205,10 +207,10 @@ export class Crowd {
     else if (m.state === 'dodge') { this.go(m, m.x + sin(m.fa)*4, m.z + cos(m.fa)*4, 6.2, dt); m.clip = 'run'; if (m.timer < 0) this.set(m, 'ring', 1); }
     else if (m.state === 'rally') { this.go(m, m.x, m.z, 0, dt, face); m.clip = 'cheer'; m.jaw = .5; for (const q of this.men) if (q !== m && abs(q.x-m.x) < 7 && abs(q.z-m.z) < 7) q.mind.cheer(.22 * dt); if (m.timer < 0) { this.set(m, 'ring', 1); M.next = rnd(4, 7); ev.rally?.(m); } }
     else if (m.state === 'back') { this.go(m, m.x - dx/d*3, m.z - dz/d*3, 2.8, dt, face); m.clip = 'walk'; if (m.timer < 0) { m.state = 'ring'; m.timer = 1; } }
-    else if (m.state === 'flee') { m.fa += sin(t*3+m.seed*40)*dt*1.5; let tx = m.x + sin(m.fa)*6, tz = m.z + cos(m.fa)*6; if (hypot(tx, tz) > 18) { m.fa += dt*4*(m.seed > .5 ? 1 : -1); } this.go(m, tx, tz, 6.4, dt); m.clip = 'flee'; if (m.timer < 0) { m.state = 'ring'; m.timer = 2; } }
+    else if (m.state === 'flee') { m.fa += sin(t*3+m.seed*40)*dt*1.5; let tx = m.x + sin(m.fa)*6, tz = m.z + cos(m.fa)*6; if (this.home ? hypot(tx - g.x, tz - g.z) > 18 : hypot(tx, tz) > 18) { m.fa += dt*4*(m.seed > .5 ? 1 : -1); } this.go(m, tx, tz, 6.4, dt); m.clip = 'flee'; if (m.timer < 0) { m.state = 'ring'; m.timer = 2; } }
     else if (m.state === 'cower') { this.go(m, m.x, m.z, 0, dt, face + 2.6); m.clip = 'cower'; if (m.timer < 0) { m.state = 'flee'; m.timer = 1.6; m.fa = face + PI; } }
     else if (m.state === 'jump') { m.act += dt/(m.boosted ? COOP.boost.jump : .42); m.clip = 'jump'; if (m.act >= 1) { m.state = 'climb'; m.clip = 'climb'; ev.climb(m); } if (g.air || g.act === 'shake') this.set(m, 'back', 1); }
-    const r = hypot(m.x, m.z), A = MATCH.menArena; if (r > A) { m.x *= A/r; m.z *= A/r; }
+    if (this.bound) this.bound(m); else { const r = hypot(m.x, m.z), A = MATCH.menArena; if (r > A) { m.x *= A/r; m.z *= A/r; } }
   }
   seatPose(m, g, out) { const [b, p, n] = SEATS[m.seatId], l = hypot(...n), h = .24 / 1.3; g.point(b, p[0]+n[0]/l*h, p[1]+n[1]/l*h, p[2]+n[2]/l*h, out); qrot(w3, 0, g.Wq, b*4, n[0]/l, n[1]/l, n[2]/l); const ux = 0, q = QT; // front of the man faces -normal; his up leans to the gorilla's head
     qrot(v3, 0, g.Wq, b*4, 0, .75, .65); let zx = -w3[0], zy = -w3[1], zz = -w3[2]; const d = v3[0]*zx+v3[1]*zy+v3[2]*zz; let yx = v3[0]-zx*d, yy = v3[1]-zy*d, yz = v3[2]-zz*d; const k = 1/hypot(yx, yy, yz); yx *= k; yy *= k; yz *= k; qframe(q, 0, yx, yy, yz, yy*zz-yz*zy, yz*zx-yx*zz, yx*zy-yy*zx); return q; }

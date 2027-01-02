@@ -4,14 +4,15 @@
 // Modes (docs/RULES.md "Modes"): kind 'classic' | 'daily' | 'endless'. Anything from outside (today's date, remembered
 // rivals) comes in as plain options; what the view should remember goes out in m.stats (stats.rivals).
 // The view reads positions and bone matrices, and reacts to events. It never changes anything in here.
-import { Gorilla } from './gorilla.js?v=314a2c5';
-import { Crowd } from './crowd.js?v=314a2c5';
-import { KO, PENGUIN_KO } from './names.js?v=314a2c5';
-import { PLANS, Mind } from './mind.js?v=314a2c5';
-import { makeNames } from './names.js?v=314a2c5';
-import { NB } from './skeleton.js?v=314a2c5';
-import * as R from './rules.js?v=314a2c5';
-import { clamp, rnd, random, pick, wrap, seedRng, rngState } from './math.js?v=314a2c5';
+import { Gorilla } from './gorilla.js?v=4a2126e';
+import { Crowd } from './crowd.js?v=4a2126e';
+import { Street } from './street.js?v=4a2126e';
+import { KO, PENGUIN_KO } from './names.js?v=4a2126e';
+import { PLANS, Mind } from './mind.js?v=4a2126e';
+import { makeNames } from './names.js?v=4a2126e';
+import { NB } from './skeleton.js?v=4a2126e';
+import * as R from './rules.js?v=4a2126e';
+import { clamp, rnd, random, pick, wrap, seedRng, rngState } from './math.js?v=4a2126e';
 const { sin, cos, hypot, atan2, max, min, abs } = Math, { MOVES, GORILLA, MEN, MATCH, BANANA, COMBO } = R;
 const o3 = new Float32Array(3), o2 = new Float32Array(2), OFFSTAGE = 200; // benched endless men wait this far away, hidden
 // what the feed says about rivals and reinforcements; picked by grudge or wave number, never by dice
@@ -45,12 +46,17 @@ export class Match {
     this.kind = R.MODES[kind] ? kind : 'classic'; this.level = R.MODES[this.kind].levels ? R.fightLevelOf(level) : R.FIGHT_LEVEL; this.L = R.LEVELS[this.level]; this.carry = carry || { score: 0, kos: 0, t: 0 };
     this.crowd = this.crowdFor(this.level === R.FIGHT_LEVEL ? this.pilot || this.L.crowd : this.L.crowd); this.crowdKind = this.crowd.kind; const K = R.MODES[this.kind], endless = this.kind === 'endless'; this.date = String(date || ''); this.rivalsIn = cleanRivals(rivals); this.rivals = []; this.waveN = 0; this.waveT = 0;
     if (K.difficulty) difficulty = K.difficulty; if (this.kind === 'daily') seed = dailySeed(this.date);
-    this.difficulty = R.DIFFICULTY[difficulty] ? difficulty : 'normal'; this.diff = endless ? { ...R.DIFFICULTY[this.difficulty] } : R.DIFFICULTY[this.difficulty]; this.seed = seed; seedRng(seed); this.g.reset(); this.crowd.reset(this.diff, this.L); this.arrive();
+    this.difficulty = R.DIFFICULTY[difficulty] ? difficulty : 'normal'; this.diff = endless ? { ...R.DIFFICULTY[this.difficulty] } : R.DIFFICULTY[this.difficulty]; this.seed = seed; seedRng(seed); this.g.reset(); this.crowd.reset(this.diff, this.L); this.arrive(); this.runOn();
     if (endless) this.bench(); if (K.rivals !== false && this.crowd.K.rivals) this.placeRivals(); this.rng = rngState();
     this.mode = 'ready'; this.t = 0; this.endT = 0; this.combo = 0; this.comboT = 0; this.want = null; this.wantT = 0; this.rescue = 0; this.wave = ''; this.bananas = []; this.bananaId = 0; this.thinkT = 0; this.lastWhy = ''; 
     this.doorT = 0; this.stats = { level: this.level, total: 0, escaped: false, t: 0, kos: 0, how: {}, combo: 0, grabs: 0, thrown: 0, bananas: 0, rescued: 0, hurt: 0, score: 0, won: false, hp: GORILLA.hp,
       kind: this.kind, crowd: this.crowdKind, difficulty: this.difficulty, date: this.date, waves: 0, men: this.crowd.left, left: this.crowd.left, rivals: this.rivalsIn.map(r => ({ ...r })), rival: '' };
+    if (this.street) Object.assign(this.stats, { outrun: 0, side: '', stalled: false, par: R.STREET.par });
   }
+  // a level with `run` (the street): he always goes forward, inside the street's edges, and the street places the men. Otherwise none of it
+  runOn() { const g = this.g, c = this.crowd, on = !!this.L.run, S = R.STREET;
+    if (on) { this.street ||= new Street(); this.street.reset(c); g.run = { pace: S.pace[0], side: S.side, roof: S.roof }; } else this.street = null;
+    g.bound = on ? q => this.street.bound(q) : null; g.floorAt = on ? (x, z) => this.street.floorAt(x, z) : null; c.bound = on ? m => this.street.boundMan(m) : null; c.home = on; }
   // a level with a drop: he comes in from above, facing the door
   arrive() { const L = this.L, g = this.g; g.grip = L.grip ?? 1; if (!L.start) return; g.x = L.start[0]; g.z = L.start[1]; g.yaw = atan2(L.door.x - g.x, L.door.z - g.z); g.y = L.drop; g.vy = 0; g.air = true; }
   // the next level of a run, once this one is won: he keeps his score and at least hpFloor of his health. False if there is none
@@ -89,8 +95,9 @@ export class Match {
     if (this.wantT > 0) { this.wantT -= dt; if (!g.busy() && !g.air) { this.wantT = 0; this.act(this.want); } }
     // punches lean towards the nearest man you are roughly looking at
     if (g.act === 'punch') { if (g.at < .15) { let b = null, bs = 1e9; for (const m of crowd.men) { if (!crowd.standing(m)) continue; const a = wrap(atan2(m.x - g.x, m.z - g.z) - aim), d = hypot(m.x - g.x, m.z - g.z), s = d + abs(a) * 2; if (d < 3.6 && abs(a) < .9 && s < bs) { bs = s; b = a; } } this.assist = b === null ? aim : aim + b * .8; } inp.aim = this.assist ?? aim; } this.aimed = inp.aim;
-    g.load = 0; for (const s of crowd.seat) if (s >= 0) g.load++;
+    g.load = 0; for (const s of crowd.seat) if (s >= 0) g.load++; if (this.street) g.drag = this.street.drag(g, crowd);
     g.update(dt, inp, this.hooks); inp.aim = aim; crowd.update(dt, g, this.hooks, this.mode); if (g.holding) { g.fistPos(1, o3); crowd.holdAt(g.holding, o3); }
+    if (this.street) this.street.step(this, dt);
     for (const b of this.bananas) b.t += dt; if (play && g.y < .6) { const i = this.bananas.findIndex(b => b.t > .5 && hypot(b.x - g.x, b.z - g.z) < 1.9); if (i >= 0) { const [b] = this.bananas.splice(i, 1); g.hp = min(GORILLA.hp, g.hp + BANANA.heal); this.stats.bananas++; if (!g.act) g.start('eat'); this.emit('eat', b); } }
     if (this.comboT > 0) { this.comboT -= dt; if (this.comboT <= 0) this.combo = 0; } this.thinkT -= dt;
     if (this.mode === 'intro') { this.endT += dt; if (this.endT > MATCH.introTime) { this.mode = 'play'; this.t0 = crowd.t; crowd.t0 = crowd.t; this.emit('fight'); this.waveT = R.endlessGap(1); for (const r of this.rivals) this.emit('rival', { man: crowd.men[r.i], grudge: r.grudge, line: RIVAL_BACK[min(r.grudge, RIVAL_BACK.length) - 1] }); } }
@@ -100,7 +107,7 @@ export class Match {
   // a door level: he is out when he reaches it and nobody is standing in the doorway
   atDoor(dt) { const g = this.g, D = this.L.door; this.doorT -= dt; if (g.air || hypot(g.x - D.x, g.z - D.z) > D.reach) return; const n = this.crowd.inDoorway();
     if (!n) { this.stats.escaped = true; this.emit('escaped'); this.finish(true); } else if (this.doorT <= 0) { this.doorT = 2.5; this.emit('blocked', { count: n }); } }
-  finish(won) { const s = this.stats; if (this.mode !== 'play') return; this.mode = won ? 'won' : 'lost'; this.endT = 0; s.won = won; s.hp = max(0, this.g.hp); s.score = R.finalScore(s); s.total = this.carry.score + s.score; s.rank = R.rank(s.total); s.left = this.crowd.left; this.rivalsOut(won); this.emit(won ? 'won' : 'lost', s); }
+  finish(won) { const s = this.stats; if (this.mode !== 'play') return; this.mode = won ? 'won' : 'lost'; if (this.street) { this.g.run = null; s.d = this.street.d; } this.endT = 0; s.won = won; s.hp = max(0, this.g.hp); s.score = R.finalScore(s); s.total = this.carry.score + s.score; s.rank = R.rank(s.total); s.left = this.crowd.left; this.rivalsOut(won); this.emit(won ? 'won' : 'lost', s); }
   // what the view should remember: beaten rivals retire, survivors hold a bigger grudge, and after a loss the man who hurt him most joins them
   rivalsOut(won) { const s = this.stats; let out = this.rivalsIn.map(r => { const x = this.rivals.find(p => p.name === r.name); return !x ? { ...r } : x.beaten ? null : { ...r, grudge: r.grudge + (won ? 0 : 1) }; }).filter(Boolean);
     if (!won) { let b = null; for (const m of this.crowd.men) if (m.state !== 'ko' && !m.rival && (m.dealt || 0) > (b?.dealt || 0)) b = m; if (b) { s.rival = b.name; out = [{ name: b.name, variant: b.variant, grudge: 1 }, ...out.filter(r => r.name !== b.name)]; } }
@@ -123,7 +130,8 @@ export class Match {
       if (hits.length) { if (club && g.holding && !g.hitSet.has('c')) { g.hitSet.add('c'); g.holding.clubbed++; } self.emit('impact', { men: hits, club: !!club, sweet }); } },
     grab() { const { g, crowd } = self, m = crowd.grab(g, self.input.aim); if (m) { g.holding = m; m.clubbed = 0; self.rescue = 0; self.stats.grabs++; } self.emit(m ? 'grab' : 'grabMiss', { man: m }); },
     release() { const { g, crowd, input } = self, m = g.holding; if (!m) return; g.holding = null; const a = input.aim, v = MOVES.throw.speed; self.stats.thrown++; crowd.release(m, sin(a) * v, clamp(4.8 - (input.pitch || 0) * 9, 2, 11), cos(a) * v, H); self.emit('throw', { man: m }); },
-    jump() { const { g, input } = self, go = input.mx || input.mz, a = go ? atan2(input.mx, input.mz) : g.yaw, k = go ? (input.run ? 9 : 6.5) : 2; g.vy = 9.4; g.vx = sin(a) * k; g.vz = cos(a) * k; self.emit('jump'); },
+    jump() { const { g, input } = self; if (g.run) { g.vy = 9.4; g.vx = clamp(input.mx, -1, 1) * g.run.side * 1.25; g.vz = max(g.vz, g.run.pace); self.emit('jump'); return; }   // on a run a leap carries on forward, steered
+      const go = input.mx || input.mz, a = go ? atan2(input.mx, input.mz) : g.yaw, k = go ? (input.run ? 9 : 6.5) : 2; g.vy = 9.4; g.vx = sin(a) * k; g.vz = cos(a) * k; self.emit('jump'); },
     slam() { const { g, crowd } = self, S = MOVES.slam, x = g.x + sin(g.yaw) * .9, z = g.z + cos(g.yaw) * .9; let n = 0; self.emit('slam', { x, z }); for (const m of crowd.men) { if (m === g.holding || m.state === 'climb' || m.cy > 2) continue; const dx = m.cx - x, dz = m.cz - z, d = hypot(dx, dz) + .01, dmg = R.slamDamage(d); if (!dmg) continue; const k = 1 - d / S.radius; if (crowd.hit(m, dx/d * (5 + k*9), 4 + k*8, dz/d * (5 + k*9), dmg, 'slam', H, rnd(-7, 7))) n++; } self.emit('slammed', { kos: n }); },
     roar() { const { g, crowd } = self, n = self.mode === 'play' ? crowd.scare(g.x, g.z, MOVES.roar) : 0; self.emit('roar', { scared: n }); },
     shake() { const { g, crowd } = self; let n = 0; for (const m of crowd.men) if (m.state === 'climb') { const a = atan2(m.cx - g.x, m.cz - g.z) + rnd(-.5, .5), s = rnd(7, 12); crowd.hit(m, sin(a) * s, rnd(4, 8), cos(a) * s, MOVES.shake.dmg, 'shake', H, rnd(-12, 12)); m.thrown = true; n++; } self.emit('shake', { men: n }); },
@@ -143,7 +151,7 @@ export class Match {
     mind(m, act, why) { if (act === 'hold' || act === 'taunt' || act === 'charge' && random() < .8 || self.thinkT > 0 || why === self.lastWhy) return; self.thinkT = 2.6; self.lastWhy = why; self.emit('thought', { man: m, act, why }); },
     ko(m, how) { const s = self.stats, left = self.crowd.left; if (self.mode !== 'play') return; s.kos++; s.how[how] = (s.how[how] || 0) + 1; self.combo++; self.comboT = COMBO.time; s.combo = max(s.combo, self.combo); s.score += R.koScore(how, self.combo); self.emit('ko', { man: m, how, line: (L => pick(L[how] || L.punch))(self.crowdKind === 'penguins' ? PENGUIN_KO : KO), left, combo: self.combo });
       if (m.rival && !m.rival.beaten) { m.rival.beaten = true; self.emit('rival', { man: m, grudge: m.rival.grudge, line: RIVAL_DONE[min(m.rival.grudge, RIVAL_DONE.length) - 1], done: true }); }
-      if (R.bananaDue(self.kind === 'endless' ? s.kos : MATCH.men - left, left, self.bananas.length)) { const a = rnd(6.28), r = rnd(4, 8), x = self.g.x + sin(a) * r, z = self.g.z + cos(a) * r, k = min(1, 15 / hypot(x, z)), b = { id: ++self.bananaId, x: x * k, z: z * k, t: 0 }; self.bananas.push(b); self.emit('banana', b); }
-      if (left === 0) { if (self.kind === 'endless') self.waveT = min(self.waveT, R.ENDLESS.breather); else if (self.L.door) self.emit('cleared'); else self.finish(true); } },
+      if (R.bananaDue(self.kind === 'endless' || self.street ? s.kos : MATCH.men - left, left, self.bananas.length)) { let b; if (self.street) b = { id: ++self.bananaId, ...self.street.bananaSpot(self.g), t: 0 }; else { const a = rnd(6.28), r = rnd(4, 8), x = self.g.x + sin(a) * r, z = self.g.z + cos(a) * r, k = min(1, 15 / hypot(x, z)); b = { id: ++self.bananaId, x: x * k, z: z * k, t: 0 }; } self.bananas.push(b); self.emit('banana', b); }
+      if (left === 0 && !self.street) { if (self.kind === 'endless') self.waveT = min(self.waveT, R.ENDLESS.breather); else if (self.L.door) self.emit('cleared'); else self.finish(true); } },
   }; return H; }
 }

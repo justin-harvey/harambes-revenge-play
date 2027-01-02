@@ -1,6 +1,6 @@
 // One Points cloud for dust, dirt, wet mud and leaves, plus 3D shockwave dust rings and bananas.
 import * as THREE from 'three';
-import { vrnd as rnd } from '../sim/math.js?v=314a2c5';
+import { vrnd as rnd } from '../sim/math.js?v=4a2126e';
 const N = 1600;
 const RING_SLOTS = 3;
 
@@ -176,6 +176,8 @@ export class Fx {
     }
   }
   eaten({ id }) { const i = this.bananas.findIndex(o => o.userData.id === id); if (i >= 0) { this.bg.remove(this.bananas[i]); this.bananas.splice(i, 1); } }
+  // the street moved everything back by `by` along z (the match's shift event): move what is on screen with it
+  shift(by) { for (let k = 2; k < this.p.length; k += 3) this.p[k] -= by; for (const r of [...this.rings, ...this.cmds]) r.mesh.position.z -= by; for (const o of this.bananas) o.position.z -= by; }
   clear() {
     this.life.fill(0);
     for (const r of this.rings) { r.active = false; r.mesh.visible = false; }

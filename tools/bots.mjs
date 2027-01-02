@@ -1,4 +1,4 @@
-import { GORILLA } from '../src/sim/rules.js?v=314a2c5';
+import { GORILLA } from '../src/sim/rules.js?v=4a2126e';
 // Stand-ins for players, used to measure balance. They only use what a person has: look, move, six buttons, human delays.
 const { hypot, atan2, sin, cos, PI } = Math, wrap = a => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; };
 // skill: seconds between decisions, how well it reads the crowd, camera speed (rad/s), aim error (rad)

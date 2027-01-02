@@ -1,11 +1,13 @@
 // 3D rigid-body dirt clods, mud chunks, and uprooted turf clumps with terrain-normal bouncing.
 import * as THREE from 'three';
-import { clamp, lerp, vrnd as rnd } from '../sim/math.js?v=314a2c5';
+import { clamp, lerp, vrnd as rnd } from '../sim/math.js?v=4a2126e';
 
 const { sin, cos, hypot, max, min, sqrt, exp, PI } = Math;
 
 // the glacier: packed snow, dirty snow, clear ice, grey slush
 const SNOW_PAL = [[0.62, 0.68, 0.76], [0.86, 0.90, 0.95], [0.70, 0.82, 0.92], [0.76, 0.80, 0.86]];
+// the street: chips of asphalt and kerb, and no grass (stand-in: the art team's S3 adds paper, pigeons and letters)
+const PAVE_PAL = [[0.24, 0.24, 0.26], [0.36, 0.36, 0.37], [0.55, 0.54, 0.51], [0.66, 0.64, 0.60]];
 const CLOD_PAL = [
   [0.14, 0.088, 0.052], // wet dark mud
   [0.24, 0.16, 0.095],  // rich brown loam
@@ -181,7 +183,7 @@ export class Debris {
   }
 
   // follow the stage: its ground for bounces, and snow or mud for colour
-  useWorld(world) { this.world = world; this.snow = !!world.snow; this.pal = this.snow ? SNOW_PAL : CLOD_PAL; this.clear(); }
+  useWorld(world) { this.world = world; this.snow = !!world.snow; this.paved = !!world.street; this.pal = this.paved ? PAVE_PAL : this.snow ? SNOW_PAL : CLOD_PAL; this.clear(); }
 
   _writeHidden(pool, i) {
     this._m4.makeScale(0, 0, 0);
@@ -286,6 +288,7 @@ export class Debris {
   }
 
   _spawnTuft(x, y, z, vx, vy, vz, size) {
+    if (this.paved) return;   // no grass on the street
     const p = this.tufts;
     const i = p.allocDynamic();
     p.px[i] = x; p.py[i] = y; p.pz[i] = z;

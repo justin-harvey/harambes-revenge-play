@@ -1,15 +1,15 @@
 import * as THREE from 'three';
-import { loadPack } from './rig.js?v=314a2c5'; import { CrowdMesh, loadAtlases } from './menmesh.js?v=314a2c5'; import { PenguinMesh } from './penguinmesh.js?v=314a2c5'; import { GorillaMesh, loadGorillaTex } from './gorillamesh.js?v=314a2c5'; import { dress, muddy } from './dress.js?v=314a2c5';
-import { buildWorld } from './world.js?v=314a2c5'; import { buildGlacier } from './glacier.js?v=314a2c5'; import { buildZooWorld } from './zooworld.js?v=314a2c5'; import { Debris } from './debris.js?v=314a2c5'; import { Fx } from './fx.js?v=314a2c5'; import { Post } from './post.js?v=314a2c5'; import { Audio } from './audio.js?v=314a2c5'; import { loadEnv } from './env.js?v=314a2c5';
-import { Match, resultLine } from '../sim/match.js?v=314a2c5'; import { ZooLevel } from '../sim/zoo.js?v=314a2c5'; import { DIFFICULTY, GORILLA, MATCH, MOVES, MODES, CROWDS, LEVELS, FIGHT_LEVEL } from '../sim/rules.js?v=314a2c5';
-import { clamp, damp, lerp, vrnd as rnd, smooth } from '../sim/math.js?v=314a2c5';
+import { loadPack } from './rig.js?v=4a2126e'; import { CrowdMesh, loadAtlases } from './menmesh.js?v=4a2126e'; import { PenguinMesh } from './penguinmesh.js?v=4a2126e'; import { GorillaMesh, loadGorillaTex } from './gorillamesh.js?v=4a2126e'; import { dress, muddy } from './dress.js?v=4a2126e';
+import { buildWorld } from './world.js?v=4a2126e'; import { buildGlacier } from './glacier.js?v=4a2126e'; import { buildStreet } from './street.js?v=4a2126e'; import { buildZooWorld } from './zooworld.js?v=4a2126e'; import { Debris } from './debris.js?v=4a2126e'; import { Fx } from './fx.js?v=4a2126e'; import { Post } from './post.js?v=4a2126e'; import { Audio } from './audio.js?v=4a2126e'; import { loadEnv } from './env.js?v=4a2126e';
+import { Match, resultLine } from '../sim/match.js?v=4a2126e'; import { ZooLevel } from '../sim/zoo.js?v=4a2126e'; import { DIFFICULTY, GORILLA, MATCH, MOVES, MODES, CROWDS, LEVELS, FIGHT_LEVEL, STREET } from '../sim/rules.js?v=4a2126e';
+import { clamp, damp, lerp, vrnd as rnd, smooth } from '../sim/math.js?v=4a2126e';
 // Presentation only: reads the match, reacts to its events, sends it input. Nothing in src/view decides who wins.
 const $ = id => document.getElementById(id), { sin, cos, hypot, atan2, max, min, PI } = Math, body = document.body, qs = new URLSearchParams(location.search), TEST = qs.has('test');
 const touch = matchMedia('(pointer:coarse)').matches && !matchMedia('(pointer:fine)').matches || qs.has('touch'); body.classList.toggle('touch', touch); const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const Q = touch ? { grass: 2600, leaves: 620, plants: 46, shadow: 1024, shells: 11, near: 9, maxH: 560, groundSeg: 80, clods: 240, tufts: 48 } : { grass: 7000, leaves: 1150, plants: 74, shadow: 2048, shells: 20, near: 14, maxH: 900, groundSeg: 120, clods: 520, tufts: 96 };
 const canvas = $('c'), R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(58, 1, .08, 130), post = new Post(R), audio = new Audio();
-let M, world, jungle, glacier, zooWorld, zoo, meshes = {}, debris, g, gm, crowd, men, fx, trans = 0, cardNext = 0, again = null, mode = 'title', pausedFrom = 'play', zooWinT = 0, difficulty = 'normal', T = 0, slow = 1, slowT = 0, freeze = 0, trauma = 0, punch = 0, hurtV = 0, endT = 0, mud = 0, best = 0, resH = min(Q.maxH, 720), fovK = 0, airPeak = 0, impactVy = 0;
+let M, world, jungle, glacier, street, zooWorld, zoo, meshes = {}, debris, g, gm, crowd, men, fx, trans = 0, cardNext = 0, again = null, mode = 'title', pausedFrom = 'play', zooWinT = 0, difficulty = 'normal', T = 0, slow = 1, slowT = 0, freeze = 0, trauma = 0, punch = 0, hurtV = 0, endT = 0, mud = 0, best = 0, resH = min(Q.maxH, 720), fovK = 0, airPeak = 0, impactVy = 0;
 const C = { yaw: PI, pitch: .16, x: 0, y: 2.2, z: 0, d: 5.4 }, keys = {}, foc = new THREE.Vector4(), frustum = new THREE.Frustum(), m4 = new THREE.Matrix4(), v = new THREE.Vector3(), o3 = new Float32Array(3);
 const bestKey = () => 'hr_best_' + difficulty + (M && M.level !== FIGHT_LEVEL ? '_l' + M.level : ''), loadBest = () => { try { best = +localStorage[bestKey()] || 0; } catch {} }; // one record per level
 try { difficulty = localStorage.hr_diff || 'normal'; } catch {} if (!DIFFICULTY[difficulty]) difficulty = 'normal'; if (DIFFICULTY[qs.get('diff')]) difficulty = qs.get('diff'); loadBest();
@@ -17,12 +17,14 @@ try { difficulty = localStorage.hr_diff || 'normal'; } catch {} if (!DIFFICULTY[
 // every visit starts in classic, the full run from the zoo: daily and endless are one click away on the mode button (or ?mode=), but not remembered,
 // so a player who tried them once does not land in the clearing from then on
 let game = 'classic'; try { localStorage.removeItem('hr_mode'); } catch {} if (MODES[qs.get('mode')]) game = qs.get('mode'); if (!MODES[game]) game = 'classic';
-// levels (rules.js LEVELS): classic runs 1 zoo exhibit -> 2 penguin glacier -> 3 clearing (100 men).
+// levels (rules.js LEVELS): classic runs 1 zoo exhibit -> 2 penguin glacier -> 3 the street. The clearing (100 men) is FIGHT_LEVEL:
+// daily and endless, or ?level=clearing in classic.
 // ?level=1|zoo, ?level=2 (or old ?crowd=penguins), ?level=3|clearing|humans pick the starting level.
 const lvlQ = qs.get('level');
-let startLevel = lvlQ === '1' || lvlQ === 'zoo' ? 1 : (lvlQ === '2' || qs.get('crowd') === 'penguins') ? 2 : (lvlQ === '3' || lvlQ === 'clearing' || lvlQ === 'humans') ? 3 : 1;
-const initMatchLevel = startLevel === 2 ? 2 : FIGHT_LEVEL;
-const LEVEL_LABELS = { 1: 'Level 1: Zoo', 2: 'Level 2: Penguins', 3: 'Level 3: Humans' };
+let startLevel = lvlQ === '1' || lvlQ === 'zoo' ? 1 : (lvlQ === '2' || qs.get('crowd') === 'penguins') ? 2 : (lvlQ === '3' || lvlQ === 'street') ? 3 : (lvlQ === String(FIGHT_LEVEL) || lvlQ === 'clearing' || lvlQ === 'humans') ? FIGHT_LEVEL : 1;
+const fightOf = l => l === 2 || l === 3 ? l : FIGHT_LEVEL;   // the match level for a title choice (1, the zoo, is not a match)
+const initMatchLevel = fightOf(startLevel);
+const LEVEL_LABELS = { 1: 'Level 1: Zoo', 2: 'Level 2: Penguins', 3: 'Level 3: The street', [FIGHT_LEVEL]: 'The clearing' };
 let crowdKind = LEVELS[initMatchLevel].crowd, WORD = 'men', ONE = 'Man';
 const SUB = $('sub').textContent;
 const inZoo = () => mode === 'zoo' || mode === 'zoo_win' || (mode === 'card' && cardNext === 2) || (mode === 'title' && game === 'classic' && startLevel === 1) || (mode === 'pause' && pausedFrom === 'zoo');
@@ -30,8 +32,9 @@ const activeG = () => inZoo() && zoo ? zoo.g : g;
 function syncTitleUI() {
   const lb = $('level'); lb.textContent = LEVEL_LABELS[startLevel]; lb.hidden = game !== 'classic' || mode === 'pause';
   if (mode === 'title') {
-    if (game === 'classic' && startLevel === 1) { $('sub').textContent = 'Break out of your exhibit, fight past 100 penguins, then settle it with 100 men.'; $('pl').textContent = 'Escape'; }
+    if (game === 'classic' && startLevel === 1) { $('sub').textContent = 'Break out of your exhibit, fight past 100 penguins, then run for it down a New York avenue.'; $('pl').textContent = 'Escape'; }
     else if (game === 'classic' && startLevel === 2) { $('sub').textContent = 'He is out of his exhibit. Next door: a hundred penguins, and the staff door.'; $('pl').textContent = 'Fight'; }
+    else if (game === 'classic' && startLevel === 3) { $('sub').textContent = 'Out of the zoo and onto the avenue. A hundred men are waiting at the cross streets.'; $('pl').textContent = 'Run'; }
     else { $('sub').textContent = SUB; $('pl').textContent = 'Fight'; }
   }
   const sb = document.querySelector('#btns [data-k=shake]'); if (sb) sb.textContent = inZoo() ? 'Use' : 'Shake';
@@ -39,16 +42,17 @@ function syncTitleUI() {
 function words() { crowdKind = crowd.kind; const K = CROWDS[crowdKind]; WORD = K.word; ONE = K.one[0].toUpperCase() + K.one.slice(1); document.querySelector('.side.r b').textContent = WORD[0].toUpperCase() + WORD.slice(1) + ' left'; syncTitleUI(); }
 // the stage follows the match or the zoo escape puzzle: mesh, world lighting, snow/mud debris
 function stage() {
-  if (!zooWorld || !jungle || !glacier) return;
+  if (!zooWorld || !jungle || !glacier || !street) return;
   if (inZoo()) {
-    body.classList.add('zoo'); zooWorld.show(true); jungle.show(false); glacier.show(false);
+    body.classList.add('zoo'); zooWorld.show(true); jungle.show(false); glacier.show(false); street.show(false);
     for (const k in meshes) meshes[k].group.visible = false;
     fx?.snow(false); syncTitleUI(); return;
   }
   body.classList.remove('zoo'); zooWorld.show(false);
   crowd = M.crowd; for (const k in meshes) meshes[k].group.visible = k === crowd.kind; men = meshes[crowd.kind];
-  const w = M.L.door ? glacier : jungle;
-  if (w !== world) { world = w; jungle.show(w === jungle); glacier.show(w === glacier); debris.useWorld(w); fx.snow(!!w.snow); }
+  const w = M.L.run ? street : M.L.door ? glacier : jungle;
+  if (w !== world) { world = w; jungle.show(w === jungle); glacier.show(w === glacier); street.show(w === street); debris.useWorld(w); fx.snow(!!w.snow); }
+  if (M.street) { street.dress(M.street); street.sync(M.street); }
   words(); loadBest();
 }
 const today = () => new Date().toISOString().slice(0, 10), rivals = () => { try { return JSON.parse(localStorage.hr_rivals || '[]'); } catch { return []; } };
@@ -57,7 +61,8 @@ const today = () => new Date().toISOString().slice(0, 10), rivals = () => { try 
 let hpShown = -1, leftShown = -1; const say = t => { const e = $('pop'); e.textContent = t; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); };
 const shout = t => { const e = $('shout'); e.textContent = t; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); };
 const feed = (name, what, kind = '') => { const d = document.createElement('div'); d.className = kind; const e = document.createElement('em'); e.textContent = name; d.append(e, ' ' + what); const f = $('feed'); f.append(d); while (f.children.length > 5) f.firstChild.remove(); setTimeout(() => d.remove(), 4600); };
-function compass() { const D = M.L.door, e = $('door'); if (!D || mode !== 'play') { e.hidden = true; return; } e.hidden = false; const d = hypot(D.x - g.x, D.z - g.z), a = atan2(D.x - g.x, D.z - g.z) - C.yaw; e.firstChild.style.transform = `rotate(${-a}rad)`; e.lastChild.textContent = d < D.reach + .5 ? 'Staff door' : 'Staff door ' + Math.round(d) + ' m'; }
+function compass() { const D = M.L.door, e = $('door');
+  if (M.street && mode === 'play') { const sr = M.street, fork = STREET.fork.at - sr.d; e.hidden = false; e.firstChild.style.transform = ''; e.lastChild.textContent = fork > 0 ? 'The fork in ' + Math.round(fork) + ' m' : (sr.side === 'left' ? 'Fish pier ' : 'Museum ') + max(0, Math.round(STREET.length - sr.d)) + ' m'; return; } if (!D || mode !== 'play') { e.hidden = true; return; } e.hidden = false; const d = hypot(D.x - g.x, D.z - g.z), a = atan2(D.x - g.x, D.z - g.z) - C.yaw; e.firstChild.style.transform = `rotate(${-a}rad)`; e.lastChild.textContent = d < D.reach + .5 ? 'Staff door' : 'Staff door ' + Math.round(d) + ' m'; }
 function hud() {
   const ag = activeG(), h = max(0, ag.hp / GORILLA.hp); if (h !== hpShown) { hpShown = h; $('hp').style.transform = $('hpg').style.transform = `scaleX(${h})`; } $('st').style.transform = `scaleX(${ag.stam / GORILLA.stamina})`; $('st').style.opacity = ag.tired ? .4 : 1; $('rc').style.transform = `scaleX(${1 - ag.roarCd / MOVES.roar.cooldown})`;
   if (inZoo() && zoo) {
@@ -118,11 +123,15 @@ const bowled = new WeakSet(), on = { // one handler per match event; see docs/HA
   decoy({ man: m }) { if (m) fx.popDust(m.cx, 0, m.cz, 3); },
   rescuing({ men: list }) { for (const m of list || []) fx.popDust(m.cx, 0, m.cz, 3); },
   banana(b) { fx.banana(b); }, eat(b) { fx.eaten(b); audio.play('eat', { g: .8 }); say('Potassium'); },
-  start({ level }) { if (level > 1) shout('Level ' + level + ': ' + LEVELS[level].label.toLowerCase()); },
-  fight() { mode = 'play'; say(M.L.door ? 'Find the door' : 'Fight!'); },
+  start({ level }) { if (level === FIGHT_LEVEL) shout(LEVELS[level].label); else if (level > 1) shout('Level ' + level + ': ' + LEVELS[level].label.toLowerCase()); },
+  fight() { mode = 'play'; say(M.L.run ? 'Run!' : M.L.door ? 'Find the door' : 'Fight!'); },
+  // the street (docs/SPEC-NYC-RUN.md): the world slid back under him, the road split, he got to the end, or they stopped him
+  shift({ by }) { C.z -= by; fx.shift(by); debris.clear(); street.sync(M.street); },
+  fork({ side }) { shout(side === 'left' ? 'Left, for the fish pier' : 'Right, for the museum'); }, finished({ side }) { say(side === 'left' ? 'The fish pier' : 'The museum'); },
+  stalled() { say('Stopped in his tracks'); }, alarm({ car }) { street.alarm(car); audio.play('slap', { g: .5, r: 1.6 }); },
   blocked({ count: n }) { shout(n === 1 ? 'One penguin is still in the doorway' : n + ' penguins in the doorway'); }, cleared() { shout('Nobody left. The door is right there'); },
   escaped() { world.open?.(); say('Out'); audio.play('slam', { g: .5, r: 1.3 }); }, rival({ man: m, line }) { feed(m.name, line); }, reinforce({ line }) { shout(line); }, won(s) { mode = 'won'; slomo(.2, 1.5); if (!best || s.t < best) { best = s.t; try { localStorage[bestKey()] = best; } catch {} } },
-  victory() { say(M.stats.escaped ? 'Gorilla escapes' : 'Gorilla wins'); audio.play('win', { g: .7 }); audio.play('applause', { g: .3 }); }, lost() { mode = 'lost'; slomo(.3, 1.6); audio.play('lose', { g: .6 }); audio.play('roar', { g: .7, r: .5 }); say(crowdKind === 'penguins' ? 'Out-waddled' : 'Out-manned'); }, over({ won }) { try { localStorage.hr_rivals = JSON.stringify(M.stats.rivals); } catch {} if (won && M.L.next && MODES[M.kind].levels) return breakout(M.L.next); again = !won && M.kind === 'classic' && (M.level === 2 || (M.level === FIGHT_LEVEL && M.carry.score > 0)) ? { level: M.level, carry: M.carry } : null; menu(mode); },
+  victory() { say(M.stats.escaped ? 'Gorilla escapes' : 'Gorilla wins'); audio.play('win', { g: .7 }); audio.play('applause', { g: .3 }); }, lost() { mode = 'lost'; slomo(.3, 1.6); audio.play('lose', { g: .6 }); audio.play('roar', { g: .7, r: .5 }); say(crowdKind === 'penguins' ? 'Out-waddled' : 'Out-manned'); }, over({ won }) { try { localStorage.hr_rivals = JSON.stringify(M.stats.rivals); } catch {} if (won && M.L.next && MODES[M.kind].levels) return breakout(M.L.next); again = !won && M.kind === 'classic' && (M.level === 2 || M.level === 3 || (M.level === FIGHT_LEVEL && M.carry.score > 0)) ? { level: M.level, carry: M.carry } : null; menu(mode); },
 };
 // ---------- flow
 function reset(level = initMatchLevel, carry = null) { M.reset({ difficulty, seed: +qs.get('seed') || (TEST ? 7 : Math.random() * 2**32 >>> 0), kind: game, date: today(), rivals: rivals(), level, carry }); fresh(); }
@@ -139,7 +148,7 @@ function startZoo() {
 function start() {
   audio.init(); const a = again; again = null;
   if (!a && game === 'classic' && startLevel === 1) return startZoo();
-  reset(a ? a.level : (game === 'classic' && startLevel === 2 ? 2 : FIGHT_LEVEL), a ? a.carry : null);
+  reset(a ? a.level : (game === 'classic' ? fightOf(startLevel) : FIGHT_LEVEL), a ? a.carry : null);
   mode = 'intro'; pausedFrom = 'play'; M.start(); C.yaw = g.yaw; C.pitch = .12; body.classList.add('playing'); lock();
 }
 // won a level with another after it: a card while he climbs out, then he enters the next one. Runs on game time (see step)
@@ -154,7 +163,7 @@ function pickDiff(d) { difficulty = d; try { localStorage.hr_diff = d; } catch {
 function pickLevel(l) {
   startLevel = l;
   if (M && (l === 2 || l === 3) && (mode === 'title' || mode === 'won' || mode === 'lost')) {
-    reset(l === 2 ? 2 : FIGHT_LEVEL);
+    reset(l);
   }
   stage(); syncTitleUI();
 }
@@ -164,13 +173,13 @@ $('share').onclick = () => { const t = resultLine(M.stats), b = $('share'); if (
 const mmss = t => (t / 60 | 0) + ':' + String(t % 60 | 0).padStart(2, '0');
 function menu(kind) {
   document.exitPointerLock?.(); body.classList.remove('playing');
-  const h = document.querySelector('h1'), L = { won: M.stats.escaped ? ['Gorilla<br>escapes', 'Out through the staff door. The penguins have filed a complaint.'] : ['Gorilla<br>wins', 'The debate is over. Please tell the internet.'], lost: ['The ' + WORD + '<br>win', 'They will never, ever stop talking about this.'], pause: ['Paused', pausedFrom === 'zoo' ? 'Take your time. Check the Keeper Memo.' : 'The ' + WORD + ' are using this time to stretch.'] }[kind];
+  const h = document.querySelector('h1'), run = !!M.L.run, L = { won: run ? ['Gorilla<br>gets away', M.stats.side === 'left' ? 'All the way down the avenue to the fish pier. The whales are closed for repairs.' : 'All the way down the avenue to the museum. The basement is closed for repairs. For now.'] : M.stats.escaped ? ['Gorilla<br>escapes', 'Out through the staff door. The penguins have filed a complaint.'] : ['Gorilla<br>wins', 'The debate is over. Please tell the internet.'], lost: [run && M.stats.stalled ? 'The ' + WORD + '<br>stop him' : 'The ' + WORD + '<br>win', run && M.stats.stalled ? 'They stood in the road until he stopped. It counts.' : 'They will never, ever stop talking about this.'], pause: ['Paused', pausedFrom === 'zoo' ? 'Take your time. Check the Keeper Memo.' : 'The ' + WORD + ' are using this time to stretch.'] }[kind];
   h.innerHTML = L[0]; $('sub').textContent = L[1];
-  $('pl').textContent = kind === 'pause' ? 'Back to it' : again?.level === 2 ? 'Try the glacier again' : again?.level === FIGHT_LEVEL ? 'Try the clearing again' : 'Rematch';
+  $('pl').textContent = kind === 'pause' ? 'Back to it' : again?.level === 2 ? 'Try the glacier again' : again?.level === 3 ? 'Try the street again' : again?.level === FIGHT_LEVEL ? 'Try the clearing again' : 'Rematch';
   $('diff').hidden = kind === 'pause' || game === 'daily'; $('mode').hidden = kind === 'pause'; $('level').hidden = kind === 'pause' || game !== 'classic';
   const stats = M.stats, line = kind !== 'pause' && M.kind !== 'classic' ? resultLine(stats) : ''; if (line) $('sub').textContent = line; $('share').hidden = !line; $('share').textContent = 'Copy result';
   const s = $('stats'); s.hidden = kind === 'pause' && pausedFrom === 'zoo'; s.textContent = '';
-  if (!s.hidden) { const top = Object.entries(stats.how).sort((a, b) => b[1] - a[1])[0], lab = { punch: 'Punching', throw: 'Throwing', bowl: ONE + '-bowling', slam: 'Slamming', trample: 'Trampling', club: ONE + '-clubbing', shake: 'Shaking' }; for (const [a, b] of [...(kind === 'pause' ? [] : [[stats.rank, (stats.total || stats.score).toLocaleString() + ' points']]), [stats.kos, WORD + ' flattened'], [mmss(stats.t), 'fight time'], [stats.combo, 'best streak'], [stats.thrown, WORD + ' thrown'], ...(top ? [[lab[top[0]], 'signature move']] : []), ...(best ? [[mmss(best), 'fastest win']] : [])]) { const d = document.createElement('div'), x = document.createElement('strong'); x.textContent = a; d.append(x, b); s.append(d); } }
+  if (!s.hidden) { const top = Object.entries(stats.how).sort((a, b) => b[1] - a[1])[0], lab = { punch: 'Punching', throw: 'Throwing', bowl: ONE + '-bowling', slam: 'Slamming', trample: 'Trampling', club: ONE + '-clubbing', shake: 'Shaking' }; for (const [a, b] of [...(kind === 'pause' ? [] : [[stats.rank, (stats.total || stats.score).toLocaleString() + ' points']]), [stats.kos, WORD + ' flattened'], [mmss(stats.t), run ? 'run time' : 'fight time'], [stats.combo, 'best streak'], [stats.thrown, WORD + ' thrown'], ...(top ? [[lab[top[0]], 'signature move']] : []), ...(best ? [[mmss(best), 'fastest win']] : [])]) { const d = document.createElement('div'), x = document.createElement('strong'); x.textContent = a; d.append(x, b); s.append(d); } }
 }
 function pause() { if (mode !== 'play' && mode !== 'zoo') return; pausedFrom = mode; mode = 'pause'; for (const k in keys) keys[k] = false; menu('pause'); }
 $('play').onclick = () => { if (mode === 'pause') { mode = pausedFrom; body.classList.add('playing'); lock(); last = performance.now(); } else start(); };
@@ -199,10 +208,10 @@ function step(raw) {
     camera(raw); hurtV = damp(hurtV, 0, 3, raw); trauma = max(0, trauma - raw * 1.7); punch = damp(punch, 0, 9, raw); zooWorld.follow(zoo.g.x, zoo.g.z); hud();
     return;
   }
-  const playing = mode === 'play', I = M.input; let x = 0, z = 0; if (playing) { x = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) - st.x; z = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - st.y; const l = max(1, hypot(x, z)); x /= l; z /= l; }
+  const playing = mode === 'play', I = M.input; let x = 0, z = 0; if (M.street && playing) C.yaw = clamp(damp(C.yaw, 0, 1.6, raw), -.9, .9); /* on the street the camera keeps looking down the avenue */ if (playing) { x = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) - st.x; z = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - st.y; const l = max(1, hypot(x, z)); x /= l; z /= l; }
   I.mx = sin(C.yaw) * z + cos(C.yaw) * x; I.mz = cos(C.yaw) * z - sin(C.yaw) * x; I.run = !!(keys.ShiftLeft || keys.ShiftRight || st.run && sid !== null); I.aim = mode === 'title' ? g.yaw - .22 + sin(T * .55) * .24 : C.yaw; I.pitch = C.pitch;
   if (g.air) { airPeak = max(airPeak, g.y); impactVy = min(impactVy, g.vy); }
-  M.step(dt); endT = M.endT; world.update(dt); debris.update(dt); gm.follow(g, mud = damp(mud, .8, .02, dt), dt, world.heightAt(g.x, g.z)); fx.update(dt, T, (x, z) => world.heightAt(x, z));
+  M.step(dt); endT = M.endT; if (M.street) street.sync(M.street); world.update(dt); debris.update(dt); gm.follow(g, mud = damp(mud, .8, .02, dt), dt, world.heightAt(g.x, g.z)); fx.update(dt, T, (x, z) => world.heightAt(x, z));
   const gone = 1 - crowd.left / MATCH.men; audio.music(dt, clamp(gone * .7 + (1 - g.hp / 100) * .4, 0, 1), playing);
   camera(raw); hurtV = damp(hurtV, 0, 3, raw); trauma = max(0, trauma - raw * 1.7); punch = damp(punch, 0, 9, raw); world.follow(g.x, g.z); world.push.value.set(g.x, g.z, clamp(g.y, 0, 1), 1.5); hud();
 }
@@ -213,7 +222,7 @@ function camera(dt) {
   else if (mode === 'intro') { const k = smooth(.9, 1.9, endT); yaw = ag.yaw + PI * (1 - k) - .35 * (1 - k); pitch = lerp(-.05, C.pitch, k); d = lerp(4.6, 5.5, k); ty = lerp(2.3, 2.05, k); }
   else if (mode === 'won' || mode === 'lost') { C.yaw += dt * .22; d = 6.3; pitch = .2; }
   else if (mode === 'zoo_win') { yaw = ag.yaw + PI * .35 + sin(zooWinT * 1.6) * .2; pitch = .18; d = 6.2; }
-  if (!zmode && ag.holding) { d += .5; ty += .2; }
+  if (!zmode && ag.holding) { d += .5; ty += .2; } const onStreet = !zmode && !!M?.street; if (onStreet && (mode === 'play' || mode === 'intro')) { d += 1.1; ty += .35; }
   const s = calm ? 0 : trauma * trauma, j = f => (sin(T * f) + sin(T * f * 1.7 + 2)) * .5; yaw += j(41) * .035 * s; pitch += j(53) * .03 * s; C.x = damp(C.x, tx, 16, dt); C.y = damp(C.y, ty, 9, dt); C.z = damp(C.z, tz, 16, dt); if (mode === 'title') { C.x = tx; C.z = tz; }
   const cp = cos(pitch); let px = C.x - sin(yaw) * cp * d, py = max(.35, C.y + sin(pitch) * d + .25), pz = C.z - cos(yaw) * cp * d;
   let cpx = px + cos(yaw) * off, cpy = py, cpz = pz - sin(yaw) * off;
@@ -221,7 +230,7 @@ function camera(dt) {
     const clamped = cpx < -8.4 || cpx > 8.4 || cpz < -6.4 || cpz > 6.4;
     cpx = clamp(cpx, -8.4, 8.4); cpz = clamp(cpz, -6.4, 6.4);
     if (clamped) cpy = max(cpy, 2.75 + ag.y * .65);
-  } else {
+  } else if (!onStreet) {
     const r = hypot(px, pz); if (r > 20.2) { px *= 20.2 / r; pz *= 20.2 / r; py += (r - 20.2) * .35; cpx = px + cos(yaw) * off; cpy = py; cpz = pz - sin(yaw) * off; }
   }
   cam.position.set(cpx, cpy, cpz); v.set(C.x + sin(yaw) * 2 + cos(yaw) * off, C.y - sin(pitch) * 2, C.z + cos(yaw) * 2 - sin(yaw) * off); cam.lookAt(v); cam.rotation.z += j(37) * .03 * s; cam.fov = (portrait ? 74 : 58) + fovK * 9 + punch * 2; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); foc.set(ag.x, 1.2 + ag.y, ag.z, 1.75);
@@ -232,8 +241,8 @@ let last = 0, ema = 16, chk = 0; function loop(now) { requestAnimationFrame(loop
 function portrait() { // the HUD mugshot is a real render of the roaring model
   const s = new THREE.Scene(); s.background = new THREE.Color(.05, .08, .04); s.environment = scene.environment; const l = new THREE.DirectionalLight(0xffe2b8, 5); l.position.set(3, 5, 6); s.add(l, gm.group); g.cur.jaw = g.T.jaw = .95; g.cur.hp = -.05; g.solve(0); gm.bones.flush(); const c = new THREE.PerspectiveCamera(32, 1, .05, 20); const mc = gm.meta?.mouthC || [0, 1.374, 1.02], ec = gm.meta?.eyeC || [0.077, 1.549, 0.912]; g.point(4, 0, (mc[1] + ec[1]) * .5 + .07, ec[2] - .06, o3); c.position.set(o3[0] + .34, o3[1] + .06, o3[2] + 1.48); c.lookAt(o3[0], o3[1] - .02, o3[2]); const n = 220, rt = new THREE.WebGLRenderTarget(n, n, { samples: 4 }); R.setRenderTarget(rt); R.render(s, c); const px = new Uint8Array(n*n*4); R.readRenderTargetPixels(rt, 0, 0, n, n, px); R.setRenderTarget(null); const im = new ImageData(n, n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) for (let k = 0; k < 4; k++) im.data[(y*n+x)*4+k] = k === 3 ? 255 : 255 * Math.pow(min(1, px[((n-1-y)*n+x)*4+k] / 255 * 1.5), .46); $('face').getContext('2d').putImageData(im, 0, 0); rt.dispose(); scene.add(gm.group); g.reset(); g.cur.jaw = 0; }
 (async () => {
-  let done = 0; const tick = p => p.then(r => { $('pb').style.transform = `scaleX(${++done / 9})`; return r; });
-  try { const [a, gt, b, p, t, e] = await Promise.all([tick(loadPack('./assets/gorilla')), tick(loadGorillaTex()), tick(loadPack('./assets/men')), tick(loadPack('./assets/penguins')), tick(loadAtlases(10)), tick(loadEnv(R)), tick(buildWorld(scene, Q).then(w => world = jungle = w)), tick(buildGlacier(scene, Q).then(w => glacier = w)), tick(buildZooWorld(scene, Q).then(zw => zooWorld = zw))]); scene.environment = e; scene.environmentIntensity = .62; gm = new GorillaMesh(a, gt, Q.shells); scene.add(gm.group); meshes = { men: new CrowdMesh(b, t), penguins: new PenguinMesh(p) }; const packs = {}; for (const k in meshes) { const m = meshes[k]; scene.add(m.group); packs[k] = { variants: m.variants, matrices: m.bones.data, row: i => m.bones.row(i) }; } M = new Match({ gorilla: { joints: gm.rest, matrices: gm.bones.data }, crowds: packs, difficulty, level: initMatchLevel }); M.listen((n, e) => on[n]?.(e)); g = M.g; crowd = M.crowd; men = meshes[crowd.kind];
+  let done = 0; const tick = p => p.then(r => { $('pb').style.transform = `scaleX(${++done / 10})`; return r; });
+  try { const [a, gt, b, p, t, e] = await Promise.all([tick(loadPack('./assets/gorilla')), tick(loadGorillaTex()), tick(loadPack('./assets/men')), tick(loadPack('./assets/penguins')), tick(loadAtlases(10)), tick(loadEnv(R)), tick(buildWorld(scene, Q).then(w => world = jungle = w)), tick(buildGlacier(scene, Q).then(w => glacier = w)), tick(buildStreet(scene, Q).then(w => street = w)), tick(buildZooWorld(scene, Q).then(zw => zooWorld = zw))]); scene.environment = e; scene.environmentIntensity = .62; gm = new GorillaMesh(a, gt, Q.shells); scene.add(gm.group); meshes = { men: new CrowdMesh(b, t), penguins: new PenguinMesh(p) }; const packs = {}; for (const k in meshes) { const m = meshes[k]; scene.add(m.group); packs[k] = { variants: m.variants, matrices: m.bones.data, row: i => m.bones.row(i) }; } M = new Match({ gorilla: { joints: gm.rest, matrices: gm.bones.data }, crowds: packs, difficulty, level: initMatchLevel }); M.listen((n, e) => on[n]?.(e)); g = M.g; crowd = M.crowd; men = meshes[crowd.kind];
     zoo = new ZooLevel({ gorilla: { joints: gm.rest, matrices: gm.bones.data } });
     const onZoo = {
       step({ limb: i, gallop: k }) { audio.play('step', { g: .22 + k * .22, r: .68, lp: 1600 }); if (i < 2) fx.dust(zoo.g.x, .05, zoo.g.z, 1, .6, .3); },

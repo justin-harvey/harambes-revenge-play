@@ -2,7 +2,7 @@
 // vertex colour and gloss straight from Justin's GaT-prep models (tools/animals.mjs), the shared GPU skinning from rig.js,
 // and the same submit() as CrowdMesh so main.js can drive either. Two detail levels per body, one shadow caster per body.
 import * as THREE from 'three';
-import { BoneTexture, patch, depthMaterial } from './rig.js?v=314a2c5';
+import { BoneTexture, patch, depthMaterial } from './rig.js?v=4a2126e';
 export const MAX = 101;
 
 function geometries({ buf }, m) {

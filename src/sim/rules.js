@@ -162,15 +162,51 @@ export const CROWDS = {
 //   posts when he is within keepWake of the door
 //   hpFloor: he arrives with at least this much health, whatever the last level left him
 //   grip: how well he holds the ground, times the clearing's (ice: he takes longer to get going, stop and turn)
-// Level 3: the clearing against 100 men.
+// Level 3: the street (run: true, STREET below): he runs down a New York avenue to the fork at the end.
+// The clearing against 100 men (FIGHT_LEVEL).
 export const LEVELS = [
   null,
   { id: 'zoo', label: 'The zoo exhibit', puzzle: true, next: 2 },
   { id: 'glacier', label: 'The penguin glacier', card: 'He broke out of his exhibit. Nobody had told him what was next door.', crowd: 'penguins', next: 3, start: [0, -15.5], drop: 8,
     door: { x: 0, z: 18.6, reach: 2.4, clear: 4.2 }, spawn: { x: [-13, 13], z: [-6, 15] },
     keepers: 20, keepAt: [1.6, 6], keepWake: 9, hpFloor: 60, grip: .4 },
+  { id: 'street', label: 'The street', card: 'Out of the staff door and over the park wall. Then the avenue, and a hundred men who said they could stop him.', crowd: 'men', run: true, hpFloor: 60 },
+  null, null, null, null, null,
+  // the clearing is not part of classic any more: it is the fight for daily and endless (and ?level=clearing). It sits at 9 so
+  // that classic can grow (4 the museum basement, 5 the whales) without moving it
   { id: 'clearing', label: 'The clearing', card: 'Out through the staff door. Beyond the fence: a hundred men who said they could take him.', crowd: 'men', hpFloor: 60 },
 ];
-export const FIGHT_LEVEL = 3;
+export const FIGHT_LEVEL = 9;
 export const levelOf = n => LEVELS[n] ? n : 1;
 export const fightLevelOf = n => LEVELS[n] && !LEVELS[n].puzzle ? n : FIGHT_LEVEL;
+
+// ---- The street (level 3 of classic, docs/SPEC-NYC-RUN.md). This block is the layout the sim and the art team share.
+// The street frame: he runs towards +z from the start line (z = 0) to the finish (z = length). x is across the road, and his
+// left is +x (three.js: facing +z with y up, his right hand is -x). The sim keeps him near z = 0 by shifting everything back
+// `shift` metres at a time (the ragdoll grid only reaches about 280 m), and tells the view how far it has shifted (M.street.off):
+// a thing at street z = Z is at sim z = Z - off.
+//   road: half the width of the road between the two rows of parked cars. He runs in |x| < road, unless he is up on a roof
+//   car: a parked car's size (width across the road, length along it, roof height); they stand nose to tail, gap apart, in a
+//     row along each kerb at |x| = road + car.w / 2, except across a cross street
+//   pave: the pavement beyond the cars (view only: nobody runs on it)
+//   block: from one cross street to the next; cross: how wide a cross street is (no parked cars across it). The first is at block
+//   fork: from z = fork.at to the finish the road is split down the middle (|x| < fork.median is a line of barriers). Left (+x)
+//     ends at the fish pier, right (-x) at the museum: the side he is on at the line picks the next level
+//   map: where the street frame sits on GaT-prep's Sky Lab New York (orbit-lab/ocean-cities.js, [right, ahead] in metres, right
+//     is east and ahead is north): sky right = map.x + x, sky ahead = map.ahead - z. He runs south down Manhattan
+//   cars: what is parked, as [kind, share, length, roof height] (a van is taller, so it is a step up from a car roof)
+// How it plays (the sim only):
+//   pace: his cruising speed at the start and at the finish (m/s; sprinting is GORILLA.run); side: how fast he steers across
+//   roof: times his speed up on the cars; step: the most he steps up without a leap (m); edge: how close to a car his middle gets
+//   blocker: each man standing in his way takes this much off his cruising speed (sprinting tramples them instead)
+//   stall: held below speed (m/s) for time (s) and he has been stopped: the men win
+//   men: how many wait at the first and the last cross street (the rest in between, 100 in all); wake: they come for him when he
+//   is this close (m); spill: how far up a cross street they may stand (m); behind: men this far behind him have given up
+//   par: a good time for the whole street (s)
+export const STREET = {
+  length: 1220, road: 7.5, car: { w: 1.9, l: 4.4, h: 1.45, gap: 1.1 }, pave: 4, block: 80, cross: 14,
+  fork: { at: 1120, median: .6 }, shift: 100, map: { x: -40, ahead: 1700 },
+  cars: [['car', .68, 4.4, 1.45], ['taxi', .22, 4.6, 1.5], ['van', .10, 5.2, 1.95]],
+  pace: [5.4, 7.0], side: 5.2, roof: .8, step: .7, edge: .65, blocker: .28, stall: { speed: 1.5, time: 3.5 },
+  men: [3, 11], wake: 26, spill: 6, behind: 45, par: 200,
+};

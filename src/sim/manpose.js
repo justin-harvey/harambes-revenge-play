@@ -1,7 +1,7 @@
 // Procedural animation for the men. Each clip writes 18 local Euler triples; the crowd damps towards them,
 // which gives free cross-fades between every pair of states.
-import { B, NB, PARENT } from './skeleton.js?v=314a2c5';
-import { qeuler, qmul, qrot, qframe, skinMat } from './math.js?v=314a2c5';
+import { B, NB, PARENT } from './skeleton.js?v=4a2126e';
+import { qeuler, qmul, qrot, qframe, skinMat } from './math.js?v=4a2126e';
 const { sin, cos, max, abs, PI } = Math;
 const s = (E, b, x, y = 0, z = 0) => { E[b*3] = x; E[b*3+1] = y; E[b*3+2] = z; };
 // arm(E, isLeft, forward, out, elbow, twist) / leg(E, isLeft, forward, out, knee)
