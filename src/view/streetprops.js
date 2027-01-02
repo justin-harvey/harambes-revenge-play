@@ -2,7 +2,7 @@
 // Shared by the dressed street world (src/view/street.js) and tools/viewer.html (?m=props).
 // All dimensions follow STREET in src/sim/rules.js.
 import * as THREE from 'three';
-import { STREET as S } from '../sim/rules.js?v=b422ca1';
+import { STREET as S } from '../sim/rules.js?v=fa1484d';
 
 const { PI, sin, cos, max, min } = Math;
 
@@ -17,6 +17,7 @@ function paintGeo(g, c) {
   const q = g.index ? g.toNonIndexed() : g;
   if (!q.attributes.normal) q.computeVertexNormals();
   const n = q.attributes.position.count;
+  if (!q.attributes.uv) q.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
   const col = new THREE.Color(c);
   const arr = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
@@ -38,27 +39,55 @@ export function mergeColoredGeos(list) {
   const P = new Float32Array(total * 3);
   const N = new Float32Array(total * 3);
   const C = new Float32Array(total * 3);
-  let o = 0;
+  const U = new Float32Array(total * 2);
+  let o = 0, uo = 0;
   for (const g of flat) {
     const p = g.attributes.position.array;
+    const cnt = g.attributes.position.count;
     P.set(p, o);
     N.set(g.attributes.normal.array, o);
     C.set(g.attributes.color.array, o);
+    if (g.attributes.uv) U.set(g.attributes.uv.array, uo);
     o += p.length;
+    uo += cnt * 2;
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(P, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(N, 3));
   out.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(U, 2));
   return out;
 }
 
-const gBox = (w, h, d, x, y, z, c) => paintGeo(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
+const gBox = (w, h, d, x, y, z, c, sx = 1, sy = 1, sz = 1) =>
+  paintGeo(new THREE.BoxGeometry(w, h, d, sx, sy, sz).translate(x, y, z), c);
 const gCyl = (rt, rb, h, x, y, z, c, seg = 10) => paintGeo(new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z), c);
+const gWheelParts = (r, w, x, y, z) => [
+  paintGeo(new THREE.CylinderGeometry(r, r, w, 12).rotateZ(PI / 2).translate(x, y, z), 0x202226),
+  paintGeo(new THREE.CylinderGeometry(r * 0.56, r * 0.56, w + 0.02, 10).rotateZ(PI / 2).translate(x, y, z), 0xb8bec6),
+  gBox(w + 0.032, r * 0.92, r * 0.16, x, y, z, 0x383c42),
+  gBox(w + 0.032, r * 0.16, r * 0.92, x, y, z, 0x383c42),
+];
 const gWheel = (r, w, x, y, z) => [
   paintGeo(new THREE.CylinderGeometry(r, r, w, 12).rotateZ(PI / 2).translate(x, y, z), 0x202226),
   paintGeo(new THREE.CylinderGeometry(r * 0.56, r * 0.56, w + 0.02, 10).rotateZ(PI / 2).translate(x, y, z), 0xb8bec6),
 ];
+const makeSingleWheelGeo = (r = 0.32, w = 0.22) => mergeColoredGeos(gWheelParts(r, w, 0, 0, 0));
+
+// Bake alternating charcoal checker squares directly onto an outer side panel (taxi identity survives dents & wrecks)
+function taxiCheckerBoxes(xOuter, yCenter, z0, z1, side, thickness = 0.014) {
+  const out = [];
+  const step = 0.22;
+  const n = max(1, Math.floor((z1 - z0) / step));
+  const w = (z1 - z0) / n;
+  for (let i = 0; i < n; i++) {
+    const zc = z0 + (i + 0.5) * w;
+    if ((Math.round(zc / step) & 1) === 0) {
+      out.push(gBox(thickness, 0.095, w * 0.94, xOuter + side * 0.008, yCenter, zc, 0x1b1c20));
+    }
+  }
+  return out;
+}
 
 export function canvasSignTex(w, h, draw) {
   const c = document.createElement('canvas');
@@ -76,24 +105,47 @@ export function makeVehicleGeos(kind) {
   const spec = S.cars.find(c => c[0] === kind) || S.cars[0];
   const L = spec[2];
   const H = spec[3];
-  const body = []; // tinted per instance
-  const trim = []; // fixed vertex-colored trim, glass, wheels, bumpers, lights
+  const body = []; // low-poly intact chassis (tinted per instance)
+  const trim = []; // low-poly intact trim + glass + mirrors + wheels
+  const trimNoWheels = []; // intact trim minus wheels (for spinning wheels in traffic.js)
+  const parts = []; // named pre-segmented parts for src/view/wrecks.js
+  const wheelPos = [];
+  const lights = { head: [], tail: [] };
+
+  const addPart = (part, geo, {
+    tinted = false,
+    role = 'bit',
+    pivot = [0, 0, 0],
+    axis = [0, 1, 0],
+    swing = 0,
+    glassHex = 0,
+    radius = 0,
+    side = 0,
+  } = {}) => {
+    parts.push({ part, geo, tinted, role, pivot, axis, swing, glassHex, radius, side });
+  };
 
   if (kind === 'van') {
     // Tall boxy step-van flush at roof height H (1.95 m) so Harambe stands cleanly on the roof
-    const cargoH = H - 0.36;
+    const baseY = 0.36;
+    const cargoH = H - baseY;
+    const midY = baseY + cargoH * 0.5;
+    const wr = 0.36, ww = 0.24;
+
     body.push(
-      gBox(W, cargoH, L * 0.96, 0, 0.36 + cargoH * 0.5, -L * 0.02, 0xffffff),
-      gBox(W * 0.96, 0.56, L * 0.14, 0, 0.64, L * 0.44, 0xffffff), // short nose hood
+      gBox(W, cargoH, L * 0.96, 0, midY, -L * 0.02, 0xffffff),
+      gBox(W * 0.96, 0.56, L * 0.14, 0, 0.64, L * 0.44, 0xffffff),
     );
-    trim.push(
-      // Windshield & side cab windows
+    const vanTrimBase = [
       gBox(W * 0.88, 0.62, 0.08, 0, 1.38, L * 0.46, 0x283848),
       gBox(W * 0.80, 0.48, 0.06, 0, 1.38, L * 0.49, 0x8bb4d0),
       gBox(0.06, 0.52, 0.95, -W * 0.5 - 0.01, 1.36, L * 0.28, 0x3b4e60),
       gBox(0.06, 0.52, 0.95, W * 0.5 + 0.01, 1.36, L * 0.28, 0x3b4e60),
+      // Side mirrors
+      gBox(0.10, 0.24, 0.10, W * 0.54, 1.24, L * 0.34, 0x2a2d32),
+      gBox(0.10, 0.24, 0.10, -W * 0.54, 1.24, L * 0.34, 0x2a2d32),
       // Rear double-door seam & bumpers
-      gBox(0.05, cargoH * 0.82, 0.05, 0, 0.36 + cargoH * 0.46, -L * 0.5 + 0.08, 0x454a52),
+      gBox(0.05, cargoH * 0.82, 0.05, 0, baseY + cargoH * 0.46, -L * 0.5 + 0.08, 0x454a52),
       gBox(W * 1.03, 0.20, 0.22, 0, 0.36, L * 0.49, 0x3c4148),
       gBox(W * 1.03, 0.20, 0.22, 0, 0.36, -L * 0.49, 0x3c4148),
       // Grille, headlights, taillights
@@ -105,30 +157,136 @@ export function makeVehicleGeos(kind) {
       // Roof rack ribs
       gBox(W * 0.86, 0.05, 0.12, 0, H + 0.01, -L * 0.25, 0x5c626b),
       gBox(W * 0.86, 0.05, 0.12, 0, H + 0.01, L * 0.05, 0x5c626b),
-      ...gWheel(0.36, 0.24, -W * 0.47, 0.36, L * 0.31),
-      ...gWheel(0.36, 0.24, W * 0.47, 0.36, L * 0.31),
-      ...gWheel(0.36, 0.24, -W * 0.47, 0.36, -L * 0.31),
-      ...gWheel(0.36, 0.24, W * 0.47, 0.36, -L * 0.31),
-    );
+    ];
+    trimNoWheels.push(...vanTrimBase);
+    trim.push(...vanTrimBase);
+
+    const wCoords = [
+      [W * 0.47, wr, L * 0.31, 1, 'wheelFL'],
+      [-W * 0.47, wr, L * 0.31, -1, 'wheelFR'],
+      [W * 0.47, wr, -L * 0.31, 1, 'wheelRL'],
+      [-W * 0.47, wr, -L * 0.31, -1, 'wheelRR'],
+    ];
+    for (const [wx, wy, wz, sd, name] of wCoords) {
+      trim.push(...gWheel(wr, ww, wx, wy, wz));
+      wheelPos.push([wx, wy, wz, wr]);
+      addPart(name, mergeColoredGeos(gWheelParts(wr, ww, wx, wy, wz)), {
+        role: 'wheel', pivot: [wx, wy, wz], radius: wr, side: sd,
+      });
+    }
+    lights.head.push([W * 0.34, 0.68, L * 0.54], [-W * 0.34, 0.68, L * 0.54]);
+    lights.tail.push([W * 0.40, 0.78, -L * 0.53], [-W * 0.40, 0.78, -L * 0.53]);
+
+    // Named pre-segmented wreck parts
+    // Recessed dark chassis, engine block, cab bulkhead & seats
+    addPart('chassis', mergeColoredGeos([
+      gBox(W * 0.88, 0.14, L * 0.90, 0, baseY + 0.06, -L * 0.02, 0x202226, 2, 1, 4),
+      gBox(W * 0.46, 0.36, L * 0.12, 0, baseY + 0.24, L * 0.41, 0x3b3f47),
+      gBox(W * 0.78, 0.42, 0.10, 0, baseY + 0.42, L * 0.12, 0x25272b),
+      gBox(0.50, 0.34, 0.46, W * 0.24, baseY + 0.28, L * 0.24, 0x363940),
+      gBox(0.50, 0.34, 0.46, -W * 0.24, baseY + 0.28, L * 0.24, 0x363940),
+    ]), { role: 'core', pivot: [0, baseY + 0.06, 0] });
+
+    // Short front nose bonnet
+    addPart('bonnet', gBox(W * 0.94, 0.18, L * 0.16, 0, 0.86, L * 0.43, 0xffffff, 4, 1, 2), {
+      tinted: true, role: 'hinged', pivot: [0, 0.92, L * 0.36], axis: [1, 0, 0], swing: -0.85,
+    });
+    // Roof slab flush with H
+    addPart('roof', gBox(W * 0.98, 0.12, L * 0.94, 0, H - 0.06, -L * 0.02, 0xffffff, 4, 1, 6), {
+      tinted: true, role: 'roof', pivot: [0, H - 0.06, -L * 0.02],
+    });
+    // Front cab doors
+    addPart('doorFL', gBox(0.10, 0.74, L * 0.24, W * 0.47, 0.76, L * 0.26, 0xffffff, 1, 3, 3), {
+      tinted: true, role: 'hinged', pivot: [W * 0.49, 0.76, L * 0.38], axis: [0, 1, 0], swing: -1.05, side: 1,
+    });
+    addPart('doorFR', gBox(0.10, 0.74, L * 0.24, -W * 0.47, 0.76, L * 0.26, 0xffffff, 1, 3, 3), {
+      tinted: true, role: 'hinged', pivot: [-W * 0.49, 0.76, L * 0.38], axis: [0, 1, 0], swing: 1.05, side: -1,
+    });
+    // Cargo side walls (pre-segmented for clean crumpling)
+    addPart('sideL', gBox(0.10, cargoH - 0.08, L * 0.62, W * 0.47, midY, -L * 0.17, 0xffffff, 1, 3, 5), {
+      tinted: true, role: 'panel', pivot: [W * 0.47, midY, -L * 0.17], side: 1,
+    });
+    addPart('sideR', gBox(0.10, cargoH - 0.08, L * 0.62, -W * 0.47, midY, -L * 0.17, 0xffffff, 1, 3, 5), {
+      tinted: true, role: 'panel', pivot: [-W * 0.47, midY, -L * 0.17], side: -1,
+    });
+    // Cab front fascia & windshield surround + rear frame
+    addPart('wingFL', gBox(0.12, 0.56, L * 0.12, W * 0.44, 0.64, L * 0.44, 0xffffff, 1, 2, 2), {
+      tinted: true, role: 'panel', pivot: [W * 0.44, 0.64, L * 0.44], side: 1,
+    });
+    addPart('wingFR', gBox(0.12, 0.56, L * 0.12, -W * 0.44, 0.64, L * 0.44, 0xffffff, 1, 2, 2), {
+      tinted: true, role: 'panel', pivot: [-W * 0.44, 0.64, L * 0.44], side: -1,
+    });
+    addPart('wingRL', gBox(0.12, 0.56, L * 0.24, W * 0.46, 0.64, -L * 0.38, 0xffffff, 1, 2, 2), {
+      tinted: true, role: 'panel', pivot: [W * 0.46, 0.64, -L * 0.38], side: 1,
+    });
+    addPart('wingRR', gBox(0.12, 0.56, L * 0.24, -W * 0.46, 0.64, -L * 0.38, 0xffffff, 1, 2, 2), {
+      tinted: true, role: 'panel', pivot: [-W * 0.46, 0.64, -L * 0.38], side: -1,
+    });
+    addPart('frontValance', gBox(W * 0.96, 0.42, 0.10, 0, 0.57, L * 0.46, 0xffffff, 4, 2, 1), {
+      tinted: true, role: 'panel', pivot: [0, 0.57, L * 0.46],
+    });
+    // Hinged rear double doors (right-hand rule: left swings -1.25 around +Y, right swings +1.25 around +Y)
+    addPart('rearDoorL', mergeColoredGeos([
+      gBox(W * 0.47, cargoH - 0.10, 0.10, W * 0.245, midY, -L * 0.47, 0xffffff, 2, 3, 1),
+      gBox(0.05, cargoH * 0.80, 0.04, 0.03, baseY + cargoH * 0.46, -L * 0.50 + 0.06, 0x454a52),
+    ]), {
+      tinted: true, role: 'hinged', pivot: [W * 0.49, midY, -L * 0.48], axis: [0, 1, 0], swing: -1.25, side: 1,
+    });
+    addPart('rearDoorR', mergeColoredGeos([
+      gBox(W * 0.47, cargoH - 0.10, 0.10, -W * 0.245, midY, -L * 0.47, 0xffffff, 2, 3, 1),
+      gBox(0.05, cargoH * 0.80, 0.04, -0.03, baseY + cargoH * 0.46, -L * 0.50 + 0.06, 0x454a52),
+    ]), {
+      tinted: true, role: 'hinged', pivot: [-W * 0.49, midY, -L * 0.48], axis: [0, 1, 0], swing: 1.25, side: -1,
+    });
+    // Bumpers, mirrors, grille, lights, roof racks, glass
+    addPart('bumperF', gBox(W * 1.03, 0.20, 0.22, 0, 0.36, L * 0.49, 0x3c4148), {
+      role: 'bumper', pivot: [W * 0.44, 0.36, L * 0.49], axis: [0, 0, 1], swing: -0.26,
+    });
+    addPart('bumperR', gBox(W * 1.03, 0.20, 0.22, 0, 0.36, -L * 0.49, 0x3c4148), {
+      role: 'bumper', pivot: [-W * 0.44, 0.36, -L * 0.49], axis: [0, 0, 1], swing: 0.26,
+    });
+    addPart('mirrorL', gBox(0.10, 0.24, 0.10, W * 0.54, 1.24, L * 0.34, 0x2a2d32), { role: 'bit', pivot: [W * 0.50, 1.24, L * 0.34], side: 1 });
+    addPart('mirrorR', gBox(0.10, 0.24, 0.10, -W * 0.54, 1.24, L * 0.34, 0x2a2d32), { role: 'bit', pivot: [-W * 0.50, 1.24, L * 0.34], side: -1 });
+    addPart('grille', gBox(W * 0.52, 0.30, 0.06, 0, 0.66, L * 0.51, 0x26292e), { role: 'bit', pivot: [0, 0.66, L * 0.51] });
+    addPart('headlightL', gBox(0.32, 0.18, 0.06, W * 0.34, 0.68, L * 0.51, 0xfff0c4), { role: 'bit', pivot: [W * 0.34, 0.68, L * 0.51], side: 1 });
+    addPart('headlightR', gBox(0.32, 0.18, 0.06, -W * 0.34, 0.68, L * 0.51, 0xfff0c4), { role: 'bit', pivot: [-W * 0.34, 0.68, L * 0.51], side: -1 });
+    addPart('taillightL', gBox(0.24, 0.36, 0.06, W * 0.40, 0.78, -L * 0.505, 0xc82a2a), { role: 'bit', pivot: [W * 0.40, 0.78, -L * 0.505], side: 1 });
+    addPart('taillightR', gBox(0.24, 0.36, 0.06, -W * 0.40, 0.78, -L * 0.505, 0xc82a2a), { role: 'bit', pivot: [-W * 0.40, 0.78, -L * 0.505], side: -1 });
+    addPart('roofRackF', gBox(W * 0.86, 0.05, 0.12, 0, H + 0.01, L * 0.05, 0x5c626b), { role: 'bit', pivot: [0, H + 0.01, L * 0.05] });
+    addPart('roofRackR', gBox(W * 0.86, 0.05, 0.12, 0, H + 0.01, -L * 0.25, 0x5c626b), { role: 'bit', pivot: [0, H + 0.01, -L * 0.25] });
+    addPart('windshield', mergeColoredGeos([
+      gBox(W * 0.88, 0.62, 0.08, 0, 1.38, L * 0.46, 0x283848),
+      gBox(W * 0.80, 0.48, 0.06, 0, 1.38, L * 0.49, 0x8bb4d0),
+    ]), { role: 'glass', glassHex: 0x8bb4d0, pivot: [0, 1.38, L * 0.47] });
+    addPart('sideGlassL', gBox(0.06, 0.52, 0.95, W * 0.5 + 0.01, 1.36, L * 0.28, 0x3b4e60), {
+      role: 'glass', glassHex: 0x3b4e60, pivot: [W * 0.5, 1.36, L * 0.28], side: 1,
+    });
+    addPart('sideGlassR', gBox(0.06, 0.52, 0.95, -W * 0.5 - 0.01, 1.36, L * 0.28, 0x3b4e60), {
+      role: 'glass', glassHex: 0x3b4e60, pivot: [-W * 0.5, 1.36, L * 0.28], side: -1,
+    });
   } else {
-    // Sedan or NYC taxi
+    // Sedan or NYC yellow taxi
     const isTaxi = kind === 'taxi';
+    const baseY = 0.32;
     const lowH = isTaxi ? 0.58 : 0.56;
-    const cabH = H - 0.32 - lowH;
+    const beltY = baseY + lowH;
+    const cabH = H - beltY;
+    const midDoorY = baseY + lowH * 0.5;
+    const wr = 0.32, ww = 0.22;
+
     body.push(
-      // Lower chassis hull (matching GaT-prep car box)
-      gBox(W, lowH, L, 0, 0.32 + lowH * 0.5, 0, 0xffffff),
-      // Cabin upper body
-      gBox(W * 0.86, cabH, L * 0.52, 0, 0.32 + lowH + cabH * 0.5 - 0.01, -L * 0.04, 0xffffff),
+      gBox(W, lowH, L, 0, midDoorY, 0, 0xffffff),
+      gBox(W * 0.86, cabH, L * 0.52, 0, beltY + cabH * 0.5 - 0.01, -L * 0.04, 0xffffff),
     );
-    trim.push(
-      // Sloped windshield & rear glass in GaT-prep sky-blue tint
-      paintGeo(new THREE.BoxGeometry(W * 0.82, cabH * 0.88, 0.08).rotateX(-0.42).translate(0, 0.32 + lowH + cabH * 0.46, L * 0.24), 0x8bb6d4),
-      paintGeo(new THREE.BoxGeometry(W * 0.82, cabH * 0.84, 0.08).rotateX(0.46).translate(0, 0.32 + lowH + cabH * 0.44, -L * 0.32), 0x7094b0),
-      // Side glass strip & B-pillar
-      gBox(W * 0.88, cabH * 0.72, L * 0.44, 0, 0.32 + lowH + cabH * 0.48, -L * 0.04, 0x35495c),
-      gBox(W * 0.895, cabH * 0.78, 0.14, 0, 0.32 + lowH + cabH * 0.46, -L * 0.04, 0x2a2d32),
-      // Front & rear bumpers
+    const carTrimBase = [
+      paintGeo(new THREE.BoxGeometry(W * 0.82, cabH * 0.88, 0.08).rotateX(-0.42).translate(0, beltY + cabH * 0.46, L * 0.24), 0x8bb6d4),
+      paintGeo(new THREE.BoxGeometry(W * 0.82, cabH * 0.84, 0.08).rotateX(0.46).translate(0, beltY + cabH * 0.44, -L * 0.32), 0x7094b0),
+      gBox(W * 0.88, cabH * 0.72, L * 0.44, 0, beltY + cabH * 0.48, -L * 0.04, 0x35495c),
+      gBox(W * 0.895, cabH * 0.78, 0.14, 0, beltY + cabH * 0.46, -L * 0.04, 0x2a2d32),
+      // Side mirrors
+      gBox(0.10, 0.10, 0.14, W * 0.49, beltY + 0.07, L * 0.20, 0x282b30),
+      gBox(0.10, 0.10, 0.14, -W * 0.49, beltY + 0.07, L * 0.20, 0x282b30),
+      // Bumpers
       gBox(W * 1.03, 0.18, 0.18, 0, 0.35, L * 0.50, 0x363a40),
       gBox(W * 1.03, 0.18, 0.18, 0, 0.35, -L * 0.50, 0x363a40),
       // Grille, headlights, taillights
@@ -137,30 +295,170 @@ export function makeVehicleGeos(kind) {
       gBox(0.32, 0.16, 0.06, W * 0.34, 0.62, L * 0.505, 0xfff2c6),
       gBox(0.34, 0.16, 0.06, -W * 0.34, 0.64, -L * 0.505, 0xc82a2a),
       gBox(0.34, 0.16, 0.06, W * 0.34, 0.64, -L * 0.505, 0xc82a2a),
-      // Wheels with hubcaps
-      ...gWheel(0.32, 0.22, -W * 0.46, 0.32, L * 0.30),
-      ...gWheel(0.32, 0.22, W * 0.46, 0.32, L * 0.30),
-      ...gWheel(0.32, 0.22, -W * 0.46, 0.32, -L * 0.30),
-      ...gWheel(0.32, 0.22, W * 0.46, 0.32, -L * 0.30),
-    );
+    ];
     if (isTaxi) {
-      // Classic NYC checker side belt & illuminated roof sign box
       for (let i = 0; i < 8; i++) {
         const z = -L * 0.32 + i * (L * 0.09);
         const col = i % 2 ? 0x1b1c20 : 0xf2c230;
-        trim.push(gBox(W + 0.02, 0.10, L * 0.085, 0, 0.66, z, col));
+        carTrimBase.push(gBox(W + 0.02, 0.10, L * 0.085, 0, 0.66, z, col));
       }
-      trim.push(
+      carTrimBase.push(
         gBox(0.62, 0.20, 0.26, 0, H + 0.08, -L * 0.02, 0xfff6d1),
         gBox(0.66, 0.05, 0.30, 0, H + 0.0, -L * 0.02, 0x222428),
       );
+    }
+    trimNoWheels.push(...carTrimBase);
+    trim.push(...carTrimBase);
+
+    const wCoords = [
+      [W * 0.46, wr, L * 0.30, 1, 'wheelFL'],
+      [-W * 0.46, wr, L * 0.30, -1, 'wheelFR'],
+      [W * 0.46, wr, -L * 0.30, 1, 'wheelRL'],
+      [-W * 0.46, wr, -L * 0.30, -1, 'wheelRR'],
+    ];
+    for (const [wx, wy, wz, sd, name] of wCoords) {
+      trim.push(...gWheel(wr, ww, wx, wy, wz));
+      wheelPos.push([wx, wy, wz, wr]);
+      addPart(name, mergeColoredGeos(gWheelParts(wr, ww, wx, wy, wz)), {
+        role: 'wheel', pivot: [wx, wy, wz], radius: wr, side: sd,
+      });
+    }
+    lights.head.push([W * 0.34, 0.62, L * 0.535], [-W * 0.34, 0.62, L * 0.535]);
+    lights.tail.push([W * 0.34, 0.64, -L * 0.535], [-W * 0.34, 0.64, -L * 0.535]);
+
+    // Named pre-segmented wreck parts
+    const panelWithTaxiBelt = (baseBoxes, xOuter, z0, z1, sd) => {
+      if (!isTaxi) return baseBoxes.length === 1 ? baseBoxes[0] : mergeColoredGeos(baseBoxes);
+      return mergeColoredGeos([...baseBoxes, ...taxiCheckerBoxes(xOuter, 0.66, z0, z1, sd)]);
+    };
+
+    // Recessed dark chassis, engine block & cabin seats (revealed when bonnet/doors open)
+    addPart('chassis', mergeColoredGeos([
+      gBox(W * 0.88, 0.14, L * 0.92, 0, baseY + 0.07, 0, 0x202226, 2, 1, 4),
+      gBox(W * 0.48, 0.32, L * 0.20, 0, baseY + 0.26, L * 0.35, 0x3b3f47),
+      gBox(W * 0.66, 0.08, L * 0.16, 0, baseY + 0.42, L * 0.33, 0x2c3038),
+      // Cabin dashboard & seats
+      gBox(W * 0.78, 0.36, 0.20, 0, baseY + 0.38, L * 0.19, 0x24262b),
+      gBox(0.46, 0.30, 0.44, W * 0.22, baseY + 0.24, L * 0.04, 0x363940),
+      gBox(0.46, 0.30, 0.44, -W * 0.22, baseY + 0.24, L * 0.04, 0x363940),
+      gBox(W * 0.74, 0.32, 0.42, 0, baseY + 0.25, -L * 0.17, 0x32353c),
+      // Dark boot interior cavity
+      gBox(W * 0.80, 0.12, L * 0.20, 0, baseY + 0.18, -L * 0.38, 0x1d1f24),
+    ]), { role: 'core', pivot: [0, baseY + 0.07, 0] });
+
+    // Bonnet (pivot at rear edge so front +Z tilts UP when rotated by negative X angle)
+    addPart('bonnet', gBox(W * 0.90, 0.11, L * 0.27, 0, beltY - 0.055, L * 0.355, 0xffffff, 4, 1, 3), {
+      tinted: true, role: 'hinged', pivot: [0, beltY, L * 0.22], axis: [1, 0, 0], swing: -0.92,
+    });
+    // Boot / trunk lid (pivot at front edge so rear -Z tilts UP when rotated by positive X angle)
+    addPart('boot', gBox(W * 0.90, 0.11, L * 0.22, 0, beltY - 0.055, -L * 0.38, 0xffffff, 4, 1, 3), {
+      tinted: true, role: 'hinged', pivot: [0, beltY, -L * 0.27], axis: [1, 0, 0], swing: 0.88,
+    });
+    // Roof panel + A/B/C pillars
+    addPart('roof', mergeColoredGeos([
+      gBox(W * 0.86, 0.10, L * 0.50, 0, H - 0.05, -L * 0.04, 0xffffff, 4, 1, 4),
+      gBox(0.08, cabH, 0.10, W * 0.40, beltY + cabH * 0.5, L * 0.19, 0xffffff),
+      gBox(0.08, cabH, 0.10, -W * 0.40, beltY + cabH * 0.5, L * 0.19, 0xffffff),
+      gBox(0.08, cabH, 0.14, W * 0.41, beltY + cabH * 0.5, -L * 0.04, 0x2a2d32),
+      gBox(0.08, cabH, 0.14, -W * 0.41, beltY + cabH * 0.5, -L * 0.04, 0x2a2d32),
+      gBox(0.10, cabH, 0.12, W * 0.40, beltY + cabH * 0.5, -L * 0.27, 0xffffff),
+      gBox(0.10, cabH, 0.12, -W * 0.40, beltY + cabH * 0.5, -L * 0.27, 0xffffff),
+    ]), { tinted: true, role: 'roof', pivot: [0, H - 0.05, -L * 0.04] });
+
+    // Front & rear doors (front-edge hinges: left swings -1.05 around +Y, right swings +1.05 around +Y)
+    addPart('doorFL', panelWithTaxiBelt([
+      gBox(0.10, lowH - 0.02, L * 0.26, W * 0.45, midDoorY, L * 0.11, 0xffffff, 1, 2, 3),
+    ], W * 0.5, -L * 0.02, L * 0.24, 1), {
+      tinted: true, role: 'hinged', pivot: [W * 0.49, midDoorY, L * 0.24], axis: [0, 1, 0], swing: -1.05, side: 1,
+    });
+    addPart('doorFR', panelWithTaxiBelt([
+      gBox(0.10, lowH - 0.02, L * 0.26, -W * 0.45, midDoorY, L * 0.11, 0xffffff, 1, 2, 3),
+    ], -W * 0.5, -L * 0.02, L * 0.24, -1), {
+      tinted: true, role: 'hinged', pivot: [-W * 0.49, midDoorY, L * 0.24], axis: [0, 1, 0], swing: 1.05, side: -1,
+    });
+    addPart('doorRL', panelWithTaxiBelt([
+      gBox(0.10, lowH - 0.02, L * 0.25, W * 0.45, midDoorY, -L * 0.145, 0xffffff, 1, 2, 3),
+    ], W * 0.5, -L * 0.27, -L * 0.02, 1), {
+      tinted: true, role: 'hinged', pivot: [W * 0.49, midDoorY, -L * 0.02], axis: [0, 1, 0], swing: -1.05, side: 1,
+    });
+    addPart('doorRR', panelWithTaxiBelt([
+      gBox(0.10, lowH - 0.02, L * 0.25, -W * 0.45, midDoorY, -L * 0.145, 0xffffff, 1, 2, 3),
+    ], -W * 0.5, -L * 0.27, -L * 0.02, -1), {
+      tinted: true, role: 'hinged', pivot: [-W * 0.49, midDoorY, -L * 0.02], axis: [0, 1, 0], swing: 1.05, side: -1,
+    });
+
+    // Wings / fenders (segmented, with taxi checker belt baked onto outer face)
+    addPart('wingFL', panelWithTaxiBelt([
+      gBox(0.12, lowH, L * 0.26, W * 0.44, midDoorY, L * 0.365, 0xffffff, 1, 2, 3),
+    ], W * 0.5, L * 0.24, L * 0.49, 1), {
+      tinted: true, role: 'panel', pivot: [W * 0.44, midDoorY, L * 0.365], side: 1,
+    });
+    addPart('wingFR', panelWithTaxiBelt([
+      gBox(0.12, lowH, L * 0.26, -W * 0.44, midDoorY, L * 0.365, 0xffffff, 1, 2, 3),
+    ], -W * 0.5, L * 0.24, L * 0.49, -1), {
+      tinted: true, role: 'panel', pivot: [-W * 0.44, midDoorY, L * 0.365], side: -1,
+    });
+    addPart('wingRL', panelWithTaxiBelt([
+      gBox(0.12, lowH, L * 0.23, W * 0.44, midDoorY, -L * 0.38, 0xffffff, 1, 2, 3),
+    ], W * 0.5, -L * 0.49, -L * 0.27, 1), {
+      tinted: true, role: 'panel', pivot: [W * 0.44, midDoorY, -L * 0.38], side: 1,
+    });
+    addPart('wingRR', panelWithTaxiBelt([
+      gBox(0.12, lowH, L * 0.23, -W * 0.44, midDoorY, -L * 0.38, 0xffffff, 1, 2, 3),
+    ], -W * 0.5, -L * 0.49, -L * 0.27, -1), {
+      tinted: true, role: 'panel', pivot: [-W * 0.44, midDoorY, -L * 0.38], side: -1,
+    });
+
+    // Front & rear valances
+    addPart('frontValance', gBox(W * 0.94, lowH - 0.08, 0.10, 0, baseY + (lowH - 0.08) * 0.5, L * 0.455, 0xffffff, 4, 2, 1), {
+      tinted: true, role: 'panel', pivot: [0, baseY + 0.24, L * 0.455],
+    });
+    addPart('rearValance', gBox(W * 0.94, lowH - 0.08, 0.10, 0, baseY + (lowH - 0.08) * 0.5, -L * 0.455, 0xffffff, 4, 2, 1), {
+      tinted: true, role: 'panel', pivot: [0, baseY + 0.24, -L * 0.455],
+    });
+
+    // Bumpers, mirrors, grille, lights, glass
+    addPart('bumperF', gBox(W * 1.03, 0.18, 0.18, 0, 0.35, L * 0.50, 0x363a40), {
+      role: 'bumper', pivot: [W * 0.44, 0.35, L * 0.50], axis: [0, 0, 1], swing: -0.26,
+    });
+    addPart('bumperR', gBox(W * 1.03, 0.18, 0.18, 0, 0.35, -L * 0.50, 0x363a40), {
+      role: 'bumper', pivot: [-W * 0.44, 0.35, -L * 0.50], axis: [0, 0, 1], swing: 0.26,
+    });
+    addPart('mirrorL', gBox(0.10, 0.10, 0.14, W * 0.49, beltY + 0.07, L * 0.20, 0x282b30), { role: 'bit', pivot: [W * 0.46, beltY + 0.07, L * 0.20], side: 1 });
+    addPart('mirrorR', gBox(0.10, 0.10, 0.14, -W * 0.49, beltY + 0.07, L * 0.20, 0x282b30), { role: 'bit', pivot: [-W * 0.46, beltY + 0.07, L * 0.20], side: -1 });
+    addPart('grille', gBox(W * 0.46, 0.22, 0.05, 0, 0.58, L * 0.505, 0x24262b), { role: 'bit', pivot: [0, 0.58, L * 0.505] });
+    addPart('headlightL', gBox(0.32, 0.16, 0.06, W * 0.34, 0.62, L * 0.505, 0xfff2c6), { role: 'bit', pivot: [W * 0.34, 0.62, L * 0.505], side: 1 });
+    addPart('headlightR', gBox(0.32, 0.16, 0.06, -W * 0.34, 0.62, L * 0.505, 0xfff2c6), { role: 'bit', pivot: [-W * 0.34, 0.62, L * 0.505], side: -1 });
+    addPart('taillightL', gBox(0.34, 0.16, 0.06, W * 0.34, 0.64, -L * 0.505, 0xc82a2a), { role: 'bit', pivot: [W * 0.34, 0.64, -L * 0.505], side: 1 });
+    addPart('taillightR', gBox(0.34, 0.16, 0.06, -W * 0.34, 0.64, -L * 0.505, 0xc82a2a), { role: 'bit', pivot: [-W * 0.34, 0.64, -L * 0.505], side: -1 });
+    addPart('windshield', paintGeo(new THREE.BoxGeometry(W * 0.82, cabH * 0.88, 0.08).rotateX(-0.42).translate(0, beltY + cabH * 0.46, L * 0.24), 0x8bb6d4), {
+      role: 'glass', glassHex: 0x8bb6d4, pivot: [0, beltY + cabH * 0.46, L * 0.24],
+    });
+    addPart('rearGlass', paintGeo(new THREE.BoxGeometry(W * 0.82, cabH * 0.84, 0.08).rotateX(0.46).translate(0, beltY + cabH * 0.44, -L * 0.32), 0x7094b0), {
+      role: 'glass', glassHex: 0x7094b0, pivot: [0, beltY + cabH * 0.44, -L * 0.32],
+    });
+    addPart('sideGlassL', gBox(0.06, cabH * 0.72, L * 0.44, W * 0.41, beltY + cabH * 0.48, -L * 0.04, 0x35495c), {
+      role: 'glass', glassHex: 0x35495c, pivot: [W * 0.41, beltY + cabH * 0.48, -L * 0.04], side: 1,
+    });
+    addPart('sideGlassR', gBox(0.06, cabH * 0.72, L * 0.44, -W * 0.41, beltY + cabH * 0.48, -L * 0.04, 0x35495c), {
+      role: 'glass', glassHex: 0x35495c, pivot: [-W * 0.41, beltY + cabH * 0.48, -L * 0.04], side: -1,
+    });
+    if (isTaxi) {
+      addPart('taxiSign', mergeColoredGeos([
+        gBox(0.62, 0.20, 0.26, 0, H + 0.08, -L * 0.02, 0xfff6d1),
+        gBox(0.66, 0.05, 0.30, 0, H + 0.0, -L * 0.02, 0x222428),
+      ]), { role: 'bit', pivot: [0, H + 0.05, -L * 0.02] });
     }
   }
 
   return {
     body: mergeColoredGeos(body),
     trim: mergeColoredGeos(trim),
-    pieces: { body, trim }, // the same boxes unmerged, for src/view/wrecks.js (cars that crumple and come apart)
+    trimNoWheels: mergeColoredGeos(trimNoWheels),
+    wheelGeo: makeSingleWheelGeo(0.32, 0.22),
+    wheelPos,
+    lights,
+    pieces: { body, trim, parts },
     W, L, H,
   };
 }

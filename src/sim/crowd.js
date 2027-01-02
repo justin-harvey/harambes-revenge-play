@@ -1,12 +1,12 @@
 // 100 men as bodies: carries out what mind.js decides, keeps them out of each other's pockets, and hands limp ones to Ragdolls.
 // rig: { variants: [{ joints }], matrices, row(i) } – rest joints in, bone matrices out. No graphics here.
-import { B, NB } from './skeleton.js?v=b422ca1';
-import { Ragdolls, P } from './ragdoll.js?v=b422ca1';
-import { CLIPSETS, makeAlign, fkQuats, solve } from './manpose.js?v=b422ca1';
-import { clamp, lerp, damp, rnd, random, pick, wrap, qnlerp, qframe, qrot, smooth } from './math.js?v=b422ca1';
-import { makeNames } from './names.js?v=b422ca1';
-import { Mind, Mob, assignRoles, perceive, reflex, decide, willing, chooseSide, rushCall, bestDecoy, firstName, SAY } from './mind.js?v=b422ca1';
-import { MATCH, MEN, MOVES, DIFFICULTY, COOP, CROWDS, STREET, canTrample, strikeGap } from './rules.js?v=b422ca1';
+import { B, NB } from './skeleton.js?v=fa1484d';
+import { Ragdolls, P } from './ragdoll.js?v=fa1484d';
+import { CLIPSETS, makeAlign, fkQuats, solve } from './manpose.js?v=fa1484d';
+import { clamp, lerp, damp, rnd, random, pick, wrap, qnlerp, qframe, qrot, smooth } from './math.js?v=fa1484d';
+import { makeNames } from './names.js?v=fa1484d';
+import { Mind, Mob, assignRoles, perceive, reflex, decide, willing, chooseSide, rushCall, bestDecoy, firstName, SAY } from './mind.js?v=fa1484d';
+import { MATCH, MEN, MOVES, DIFFICULTY, COOP, CROWDS, STREET, canTrample, strikeGap } from './rules.js?v=fa1484d';
 const { hypot, atan2, sin, cos, max, min, abs, PI } = Math;
 const ATTACKING = new Set(['charge', 'flank', 'attack', 'rescue']);   // these hold an attack slot
 // men who can drop what they are doing to help a mate, and captains still in a position to give orders

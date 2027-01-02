@@ -3,20 +3,23 @@
 // Everything is in the street frame of STREET in rules.js: +z is forward, his left is +x. The sim keeps him near z = 0: every
 // STREET.shift metres it moves everyone back by that much (the ragdoll grid only reaches about 280 m), and `off` says how far in all,
 // so a thing at street z = Z is at sim z = Z - off. Cars (and later the items) are kept in the street frame, because they never move.
-import { STREET as S, GORILLA, damageToGorilla } from './rules.js?v=b422ca1';
-import { NB } from './skeleton.js?v=b422ca1';
-import { clamp, lerp, rnd, random } from './math.js?v=b422ca1';
-const { abs, sign, max, min, floor, round } = Math;
-const ROOTED = new Set(['roar', 'shake', 'land', 'eat']);   // standing still on purpose is not being stopped
-const T = S.traffic, W = S.wreck, HALF = S.car.w / 2;   // a crossing car lies across the avenue: its length along x, its width along z
+import { STREET as S, GORILLA, damageToGorilla } from './rules.js?v=fa1484d';
+import { B, NB } from './skeleton.js?v=fa1484d';
+import { DUR } from './gorilla.js?v=fa1484d';
+import { clamp, lerp, rnd, random, smooth, wrap, qeuler, qmul, qnlerp, qrot } from './math.js?v=fa1484d';
+const { abs, sign, max, min, floor, round, sin, cos, hypot, atan2, PI } = Math;
+const ROOTED = new Set(['roar', 'shake', 'land', 'eat', 'grabCar', 'throwCar']);   // standing still on purpose is not being stopped
+const T = S.traffic, W = S.wreck, G = S.grab, HALF = S.car.w / 2;   // a crossing car lies across the avenue: its length along x, its width along z
+const qa = new Float32Array(4), qb = new Float32Array(4), qc = new Float32Array(4), qt = new Float32Array(4), qd = new Float32Array(4);
+const qnorm = (q) => { const l = hypot(q[0], q[1], q[2], q[3]) || 1; q[0] /= l; q[1] /= l; q[2] /= l; q[3] /= l; };
 
 export class Street {
-  constructor() { this.cars = []; this.rows = { 1: [], '-1': [] }; this.crossings = []; this.items = []; this.pickups = []; this.traffic = []; this.lights = []; this.off = 0; this.d = 0; this.side = ''; }
+  constructor() { this.cars = []; this.rows = { 1: [], '-1': [] }; this.crossings = []; this.items = []; this.pickups = []; this.traffic = []; this.thrownCars = []; this.lights = []; this.off = 0; this.d = 0; this.side = ''; }
   // quiet: no traffic (tests that want an empty street)
 
   // lay the street out (the match has already seeded the rng) and put the men at their posts
   reset(crowd) {
-    Object.assign(this, { off: 0, d: 0, side: '', forked: false, done: false, stallT: 0, outrun: 0, wasAir: false, items: [], pickups: [], traffic: [], carId: 0, quiet: false, struck: 0, wrecks: 0 });
+    Object.assign(this, { off: 0, d: 0, side: '', forked: false, done: false, stallT: 0, outrun: 0, wasAir: false, items: [], pickups: [], traffic: [], thrownCars: [], carId: 0, quiet: false, struck: 0, wrecks: 0, carsThrown: 0 });
     this.crossings = []; for (let z = S.block; z <= S.fork.at - S.cross; z += S.block) this.crossings.push(z);
     // parked cars nose to tail along each kerb, between one crossing and the next; after the last crossing, all the way to the finish
     this.cars = []; this.rows = { 1: [], '-1': [] }; const ends = [0, ...this.crossings, S.length], share = S.cars.reduce((a, c) => a + c[1], 0);
@@ -80,7 +83,7 @@ export class Street {
     for (const m of c.men) { if (m.hidden || m.z > g.z - S.behind || m === g.holding) continue; if (c.rag.on[m.i]) c.rag.leave(m.i); if (m.state !== 'ko') { m.state = 'ko'; c.left--; this.outrun++; M.stats.outrun = this.outrun; } m.hidden = true; }
     // he came down on a parked car: it goes off
     if (this.wasAir && !g.air && g.y > .5) { const car = this.carAt(g.x >= 0 ? 1 : -1, this.d); if (car) M.emit('alarm', { car }); } this.wasAir = g.air;
-    this.drive(M, dt); this.flying(M);
+    this.drive(M, dt); this.flying(M); this.stepThrown(M, dt);
     if (!play) return;
     // he has been stopped: held below a walk for long enough by the men in his way or on his back
     if (!g.air && !ROOTED.has(g.act) && g.vz < S.stall.speed) this.stallT += dt; else this.stallT = max(0, this.stallT - dt * 2);
@@ -136,7 +139,7 @@ export class Street {
   }
   // a car runs into him: it hurts (armour counts), knocks him its way and most of the run out of him, and the car stops dead
   strike(M, car) {
-    const g = M.g, H = T.hit; car.struck = true; car.wait = H.wait; car.v = 0; g.vx = T.dir * H.shove; g.vz *= H.slow; if (!g.holding && !g.air) g.start('land');
+    const g = M.g, H = T.hit; car.struck = true; car.wait = H.wait; car.v = 0; g.vx = T.dir * H.shove; g.vz *= H.slow; if (!g.holding && !g.holdingCar && !g.air) g.start('land');
     const d = damageToGorilla(H.dmg, g.act, M.diff); this.struck++; M.stats.cars = this.struck; M.wound(d); M.emit('struck', { car, damage: d });
     this.dent(M, car, W.crash, car.x + T.dir * car.l / 2, .6, car.Z, T.dir, 0, 'crash');   // and its front takes it too
   }
@@ -174,6 +177,168 @@ export class Street {
       for (const car of this.carsAt(m.cx, m.cy, m.cz + this.off, .2, this._fly ||= [])) { if (car.hitBy.has(m.i)) continue; car.hitBy.add(m.i); this.dent(M, car, W.thrown * min(2, s / (W.speed * 1.5)), m.cx, m.cy, m.cz + this.off, v[0] / s, v[2] / s, 'thrown');
         const side = car.Z === undefined; r.kick(m.i, side ? -v[0] * .3 : v[0] * .5, max(1.5, v[1] * .4 + 1.5), side ? v[2] * .5 : -v[2] * .3, rnd(-4, 4)); break; } } }   // and he bounces off it
 
+  // ---- grabbing, carrying overhead, and throwing cars (G = STREET.grab)
+  findCar(g, aim) {
+    if (g.y > .6 || g.air) return null;
+    const gZ = g.z + this.off, fx = sin(aim), fz = cos(aim);
+    let best = null, bs = 1e9;
+    const check = (c, parked) => {
+      if (c.lifted || c.flying) return;
+      const cz = parked ? c.z : c.Z, hx = parked ? HALF : c.l / 2, hz = parked ? c.l / 2 : HALF;
+      const nx = clamp(g.x, c.x - hx, c.x + hx), nz = clamp(gZ, cz - hz, cz + hz);
+      const dx = nx - g.x, dz = nz - gZ, d = hypot(dx, dz);
+      if (d > G.reach) return;
+      const cdx = c.x - g.x, cdz = cz - gZ, cd = hypot(cdx, cdz) || 1;
+      const dotNear = (dx * fx + dz * fz) / (d || 1), dotCen = (cdx * fx + cdz * fz) / cd;
+      const dot = max(dotNear, dotCen);
+      if (dot < (d < G.close ? -.25 : G.cone)) return;
+      const s = d - dot * .9;
+      if (s < bs) { bs = s; best = { car: c, d }; }
+    };
+    for (const sd of [1, -1]) for (const c of this.rows[sd]) {
+      if (c.z < gZ - 8) continue;
+      if (c.z > gZ + 8) break;
+      check(c, true);
+    }
+    for (const c of this.traffic) check(c, false);
+    return best;
+  }
+  grabCar(M, car) {
+    const parked = car.Z === undefined;
+    if (parked) {
+      const r = this.rows[car.side], i = r.indexOf(car);
+      if (i >= 0) r.splice(i, 1);
+    } else {
+      const i = this.traffic.indexOf(car);
+      if (i >= 0) this.traffic.splice(i, 1);
+    }
+    car.wasParked = parked;
+    car.h0 = car.h0 || car.h;
+    car.cy0 = car.h0 * .45;
+    const sx = car.x, sy = car.cy0, sz = (parked ? car.z : car.Z) - this.off;
+    const syaw = parked ? (car.side > 0 ? 0 : PI) : T.dir * PI / 2;
+    qeuler(qt, 0, 0, syaw, 0);
+    const dPos = abs(wrap(M.g.yaw + PI / 2 - syaw)), dNeg = abs(wrap(M.g.yaw - PI / 2 - syaw));
+    const carrySide = dPos <= dNeg ? PI / 2 : -PI / 2;
+    Object.assign(car, { lifted: true, flying: false, landed: false, v: 0, brake: 0, p: new Float32Array([sx, sy, sz]), q: new Float32Array(qt), lift0: { x: sx, y: sy, z: sz, q: new Float32Array(qt), side: carrySide } });
+    M.g.holdingCar = car;
+    M.g.carAim = atan2(sx - M.g.x, sz - M.g.z);
+    M.emit('carGrab', { car, parked });
+  }
+  holdCar(g) {
+    const car = g.holdingCar; if (!car) return;
+    const hl = B.handL * 3, hr = B.handR * 3, hLy = g.W[hl + 1], hRy = g.W[hr + 1];
+    const hx = (g.W[hl] + g.W[hr]) * .5, hy = (hLy + hRy) * .5, hz = (g.W[hl + 2] + g.W[hr + 2]) * .5;
+    const tx = hx, ty = hy - .30 + car.cy0, tz = hz;
+    const tiltRoll = clamp((hLy - hRy) * .25, -.15, .15);
+    const tiltPitch = g.act === 'throwCar' ? lerp(-.28, .35, smooth(.25, .48, g.at / DUR.throwCar)) * smooth(0, .25, g.at / DUR.throwCar) : -.04;
+    qeuler(qa, 0, 0, g.yaw, 0);
+    qeuler(qb, 0, tiltPitch, 0, tiltRoll);
+    qeuler(qc, 0, 0, car.lift0.side, 0);
+    qmul(qt, 0, qa, 0, qb, 0);
+    qmul(qd, 0, qt, 0, qc, 0);
+    if (g.act === 'grabCar') {
+      const r = clamp(g.at / DUR.grabCar, 0, 1), L0 = car.lift0;
+      if (r < .18) {
+        car.p[0] = L0.x; car.p[1] = L0.y + sin(g.at * 60) * .015; car.p[2] = L0.z;
+        car.q.set(L0.q);
+      } else {
+        const u = smooth(.18, .88, r);
+        car.p[0] = lerp(L0.x, tx, u);
+        car.p[1] = lerp(L0.y, ty, u) + sin(u * PI) * .25;
+        car.p[2] = lerp(L0.z, tz, u);
+        qnlerp(car.q, 0, L0.q, 0, qd, 0, u);
+      }
+    } else {
+      car.p[0] = tx; car.p[1] = ty; car.p[2] = tz;
+      car.q.set(qd);
+    }
+    car.x = car.p[0];
+    if (car.Z !== undefined) car.Z = car.p[2] + this.off; else car.z = car.p[2] + this.off;
+  }
+  releaseCar(M, drop = false) {
+    const g = M.g, car = g.holdingCar; if (!car) return;
+    g.holdingCar = null;
+    Object.assign(car, { lifted: false, flying: true, bounced: false, landed: false, hitMen: new Set(), hitCars: new Set() });
+    const a = drop ? g.yaw : M.input.aim, sp = drop ? 4 : G.speed + max(0, g.vz) * .45;
+    const vy = drop ? 1.5 : clamp(G.up - (M.input.pitch || 0) * 6, .5, 7.5);
+    car.vx = sin(a) * sp; car.vy = vy; car.vz = cos(a) * sp;
+    const tb = drop ? 1.5 : 4.2;
+    car.wx = cos(a) * tb + rnd(-.8, .8); car.wy = rnd(-1.6, 1.6); car.wz = -sin(a) * tb + rnd(-.8, .8);
+    this.thrownCars.push(car);
+    if (!drop) { this.carsThrown++; M.stats.carsThrown = this.carsThrown; M.emit('carThrow', { car }); }
+    else M.emit('carDrop', { car });
+  }
+  stepThrown(M, dt) {
+    const g = M.g, c = M.crowd, list = this.thrownCars;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const car = list[i];
+      if (car.p[2] < g.z - S.behind - 20) { list.splice(i, 1); continue; }
+      if (!car.flying) continue;
+      car.vy -= G.grav * dt;
+      car.p[0] += car.vx * dt; car.p[1] += car.vy * dt; car.p[2] += car.vz * dt;
+      const wall = S.road + S.car.w;
+      if (abs(car.p[0]) > wall) { car.p[0] = sign(car.p[0]) * wall; car.vx *= -.4; }
+      // world-space tumble quaternion integration
+      const half = dt * .5;
+      qd[0] = car.wx * half; qd[1] = car.wy * half; qd[2] = car.wz * half; qd[3] = 1; qnorm(qd);
+      qmul(qt, 0, qd, 0, car.q, 0); qnorm(qt); car.q.set(qt);
+      const cz = car.p[2] + this.off, sp = hypot(car.vx, car.vy, car.vz), hsp = hypot(car.vx, car.vz) || 1;
+      car.x = car.p[0]; if (car.Z !== undefined) car.Z = cz; else car.z = cz;
+      // hit men in the air
+      if (sp > 3) for (const m of c.men) {
+        if (m.hidden || m === g.holding || m.state === 'held' || m.state === 'climb' || car.hitMen.has(m.i)) continue;
+        const dx = m.cx - car.p[0], dz = m.cz - car.p[2], d = hypot(dx, dz);
+        if (d < G.hitR && car.p[1] < m.cy + 2.4 && car.p[1] > m.cy - 1.5) {
+          car.hitMen.add(m.i);
+          const ox = dx / (d || 1), oz = dz / (d || 1);
+          c.hit(m, car.vx * .55 + ox * 6, rnd(4.5, 7.5), car.vz * .55 + oz * 6, G.dmg, 'carThrow', M.hooks, rnd(-10, 10));
+          M.emit('carHit', { car, man: m, thrown: true });
+        }
+      }
+      // hit other parked or crossing cars
+      if (sp > 4 && car.p[1] < 2.4) for (const o of this.carsAt(car.p[0], car.p[1], cz, 1.3, this._ct ||= [])) {
+        if (o === car || car.hitCars.has(o.id)) continue;
+        car.hitCars.add(o.id);
+        const ex = car.vx / hsp, ez = car.vz / hsp;
+        this.dent(M, o, G.carDmg, car.p[0], max(.5, car.p[1]), cz, ex, ez, 'carThrow');
+        this.dent(M, car, G.carDmg, car.p[0], max(.5, car.p[1]), cz, -ex, -ez, 'carThrow');
+        car.vx *= .35; car.vz *= .35; car.vy = max(car.vy, 2.8);
+        M.emit('carCrash', { car, x: car.p[0], z: car.p[2] });
+      }
+      // ground impact & settling
+      if (car.p[1] <= car.cy0) {
+        car.p[1] = car.cy0;
+        if (!car.bounced) {
+          car.bounced = true;
+          this.dent(M, car, car.hp, car.p[0], car.cy0, cz, car.vx / hsp, car.vz / hsp, 'carThrow');
+          for (const m of c.men) {
+            if (m.hidden || m === g.holding || m.state === 'held' || m.state === 'climb' || car.hitMen.has(m.i)) continue;
+            const dx = m.cx - car.p[0], dz = m.cz - car.p[2], d = hypot(dx, dz);
+            if (d < G.splashR) {
+              car.hitMen.add(m.i);
+              const k = 1 - d / G.splashR;
+              c.hit(m, dx / (d || 1) * (6 + k * 8), 3.5 + k * 5, dz / (d || 1) * (6 + k * 8), G.splashDmg, 'carThrow', M.hooks, rnd(-9, 9));
+            }
+          }
+          M.emit('carCrash', { car, x: car.p[0], z: car.p[2], big: true });
+        }
+        car.vy = abs(car.vy) > 1.8 ? -car.vy * .30 : 0;
+        const fr = max(0, 1 - dt * 3.8);
+        car.vx *= fr; car.vz *= fr; car.wx *= fr; car.wy *= fr; car.wz *= fr;
+        // gently roll upright while sliding
+        qrot(qa, 0, car.q, 0, 0, 0, 1);
+        const hyaw = atan2(qa[0], qa[2]);
+        qeuler(qb, 0, 0, hyaw, 0);
+        qnlerp(car.q, 0, car.q, 0, qb, 0, min(1, dt * 7));
+        if (car.vy === 0 && hypot(car.vx, car.vz) < .6) {
+          car.q.set(qb); car.p[1] = car.cy0; car.flying = false; car.landed = true;
+        }
+      }
+      car.x = car.p[0]; if (car.Z !== undefined) car.Z = car.p[2] + this.off; else car.z = car.p[2] + this.off;
+    }
+  }
+
   // move everything back by `by` metres along z: him, the men, their bodies, every bone matrix already handed to the view, bananas
   shift(M, by) {
     const g = M.g, c = M.crowd, r = c.rag; this.off += by; g.z -= by;
@@ -181,6 +346,8 @@ export class Street {
     for (const m of c.men) { m.z -= by; m.cz -= by; if (m.post) m.post.z -= by; if (m.from) m.from[1] -= by; if (m.rp) m.rp[2] -= by; const mo = c.rig.row(m.i); for (let b = 0; b < NB; b++) c.rig.matrices[mo + b*12 + 11] -= by; }
     for (let k = 2; k < c.JP.length; k += 3) c.JP[k] -= by; for (let k = 2; k < r.p.length; k += 3) { r.p[k] -= by; r.q[k] -= by; } for (let k = 2; k < r.pinPos.length; k += 3) r.pinPos[k] -= by;
     for (const b of M.bananas) b.z -= by; for (const p of this.pickups) p.z -= by;
+    if (g.holdingCar) { g.holdingCar.p[2] -= by; if (g.holdingCar.lift0) g.holdingCar.lift0.z -= by; }
+    for (const car of this.thrownCars) car.p[2] -= by;
     M.emit('shift', { by, off: this.off });
   }
 }

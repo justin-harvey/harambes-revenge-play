@@ -1,6 +1,6 @@
 // One Points cloud for dust, dirt, wet mud and leaves, plus 3D shockwave dust rings and bananas.
 import * as THREE from 'three';
-import { vrnd as rnd } from '../sim/math.js?v=b422ca1';
+import { vrnd as rnd } from '../sim/math.js?v=fa1484d';
 const N = 1600;
 const RING_SLOTS = 3;
 
@@ -90,6 +90,33 @@ export class Fx {
       return { mesh, mat, active: false, t: 0, dur: 0.72, maxR: 5.5, x: 0, z: 0 };
     });
     this.cmdIdx = 0;
+
+    // Haymaker punch swoosh ribbon (1 draw call, visible only during active punch swing window)
+    this.SW_N = 10;
+    this.swPts = Array.from({ length: this.SW_N }, () => [0, 0, 0]);
+    this.swCount = 0;
+    this.swAge = 0;
+    this.swActive = false;
+    const swPos = new Float32Array(this.SW_N * 2 * 3);
+    const swCol = new Float32Array(this.SW_N * 2 * 4);
+    const swIdx = [];
+    for (let i = 0; i < this.SW_N - 1; i++) {
+      const a = i * 2;
+      swIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    this.swGeo = new THREE.BufferGeometry();
+    this.swGeo.setAttribute('position', new THREE.BufferAttribute(swPos, 3));
+    this.swGeo.setAttribute('color', new THREE.BufferAttribute(swCol, 4));
+    this.swGeo.setIndex(swIdx);
+    this.swMat = new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, opacity: 0.65,
+      side: THREE.DoubleSide, depthWrite: false,
+    });
+    this.swMesh = new THREE.Mesh(this.swGeo, this.swMat);
+    this.swMesh.visible = false;
+    this.swMesh.frustumCulled = false;
+    this.swMesh.renderOrder = 6;
+    scene.add(this.swMesh);
   }
   emit(kind, x, y, z, vx, vy, vz, size, life, r, g, b, a) { const i = this.i = (this.i+1) % N; this.p.set([x, y, z], i*3); this.v.set([vx, vy, vz], i*3); this.c.set([r, g, b, a], i*4); this.base[i] = a; this.life[i] = this.max[i] = life; this.kind[i] = kind; this.size[i] = size; this.s[i*2] = size; this.s[i*2+1] = kind*100 + rnd(6.28); }
   // dust, dirt and mud colours (rgb each); snow() turns them into powder, snow and slush for the glacier; street() into grey asphalt & concrete chips
@@ -97,6 +124,48 @@ export class Fx {
   snow(on) { this._tint = on ? [.92, .95, 1, .80, .86, .94, .60, .68, .78] : null; }
   street(on) { if (on) this._tint = [.62, .62, .64, .34, .34, .36, .48, .47, .45]; else this._tint = null; }
   dust(x, y, z, n, sp, size, up = .6) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = sp*rnd(.3, 1), t = rnd(.85, 1.1); this.emit(0, x+Math.cos(a)*.2, y+rnd(.15), z+Math.sin(a)*.2, Math.cos(a)*s, up*rnd(.4, 1.4), Math.sin(a)*s, size*rnd(.6, 1.3), rnd(.5, 1.3), this.tint[0]*t, this.tint[1]*t, this.tint[2]*t, rnd(.18, .42)); } }
+  // Deadpan radiator steam for damaged/wrecked cars (white/light-grey puffs, NO fire)
+  steam(x, y, z, n = 1) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = rnd(.15, .55), t = rnd(.92, 1.05); this.emit(0, x+Math.cos(a)*.22, y+rnd(.08), z+Math.sin(a)*.22, Math.cos(a)*s, rnd(1.5, 2.5), Math.sin(a)*s, rnd(.32, .56), rnd(.9, 1.6), .88*t, .90*t, .93*t, rnd(.24, .38)); } }
+  // Haymaker punch fist trail ribbon (26%..60% window)
+  swoosh(x, y, z, active) {
+    if (active) {
+      if (!this.swActive) { this.swCount = 0; this.swActive = true; }
+      this.swAge = 0;
+      for (let i = this.SW_N - 1; i > 0; i--) {
+        this.swPts[i][0] = this.swPts[i - 1][0];
+        this.swPts[i][1] = this.swPts[i - 1][1];
+        this.swPts[i][2] = this.swPts[i - 1][2];
+      }
+      this.swPts[0][0] = x; this.swPts[0][1] = y; this.swPts[0][2] = z;
+      if (this.swCount < this.SW_N) this.swCount++;
+      this._rebuildSwoosh(1);
+    } else if (this.swActive) {
+      this.swAge = Math.max(this.swAge, 0.001);
+    }
+  }
+  _rebuildSwoosh(fade) {
+    const n = this.swCount;
+    if (n < 2 || fade <= 0.01) { this.swMesh.visible = false; return; }
+    const pos = this.swGeo.attributes.position.array;
+    const col = this.swGeo.attributes.color.array;
+    for (let i = 0; i < this.SW_N; i++) {
+      const k = Math.min(i, n - 1);
+      const t = i / (this.SW_N - 1);
+      const p = this.swPts[k];
+      const hw = (1 - t) * 0.24 * fade;
+      pos[i * 6] = p[0]; pos[i * 6 + 1] = p[1] + hw; pos[i * 6 + 2] = p[2];
+      pos[i * 6 + 3] = p[0]; pos[i * 6 + 4] = p[1] - hw; pos[i * 6 + 5] = p[2];
+      const a = (1 - t) * (1 - t) * fade;
+      const r = 1.0, g = 0.90 - t * 0.20, b = 0.65 - t * 0.25;
+      col[i * 8] = r; col[i * 8 + 1] = g; col[i * 8 + 2] = b; col[i * 8 + 3] = a;
+      col[i * 8 + 4] = r; col[i * 8 + 5] = g; col[i * 8 + 6] = b; col[i * 8 + 7] = a;
+    }
+    this.swGeo.setDrawRange(0, (n - 1) * 6);
+    this.swGeo.attributes.position.needsUpdate = true;
+    this.swGeo.attributes.color.needsUpdate = true;
+    this.swMat.opacity = 0.62 * fade;
+    this.swMesh.visible = true;
+  }
   dirt(x, y, z, n, sp, up) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = sp*rnd(.2, 1), t = rnd(.5, 1.2); this.emit(1, x, y, z, Math.cos(a)*s, up*rnd(.4, 1.3), Math.sin(a)*s, rnd(.025, .09), rnd(.6, 1.4), this.tint[3]*t, this.tint[4]*t, this.tint[5]*t, 1); } }
   mudSplash(x, y, z, n, sp, up) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = sp*rnd(.25, 1), t = rnd(.6, 1.1); this.emit(1, x+Math.cos(a)*rnd(.35), y+rnd(.1), z+Math.sin(a)*rnd(.35), Math.cos(a)*s, up*rnd(.55, 1.35), Math.sin(a)*s, rnd(.035, .105), rnd(.55, 1.25), this.tint[6]*t, this.tint[7]*t, this.tint[8]*t, .95); } }
   groundBillow(x, z, n, radius, speed) { for (let k = 0; k < n; k++) { const a = (k / n) * 6.283 + rnd(-.18, .18), r = radius * rnd(.65, 1.15), s = speed * rnd(.6, 1.15), t = rnd(.85, 1.15); this.emit(0, x + Math.cos(a) * r, .18 + rnd(.16), z + Math.sin(a) * r, Math.cos(a) * s, rnd(.5, 1.8), Math.sin(a) * s, rnd(.75, 1.45), rnd(.55, 1.05), this.tint[0]*t, this.tint[1]*t, this.tint[2]*t, rnd(.28, .50)); } }
@@ -175,12 +244,19 @@ export class Fx {
       o.userData.r.position.y = (gy + .03) - o.position.y;
       o.userData.r.scale.setScalar(1 + Math.sin(t*5)*.12);
     }
+    if (this.swAge > 0) {
+      this.swAge += dt;
+      const fade = Math.max(0, 1 - this.swAge / 0.16);
+      if (fade <= 0) { this.swActive = false; this.swAge = 0; this.swCount = 0; this.swMesh.visible = false; }
+      else this._rebuildSwoosh(fade);
+    }
   }
   eaten({ id }) { const i = this.bananas.findIndex(o => o.userData.id === id); if (i >= 0) { this.bg.remove(this.bananas[i]); this.bananas.splice(i, 1); } }
   // the street moved everything back by `by` along z (the match's shift event): move what is on screen with it
-  shift(by) { for (let k = 2; k < this.p.length; k += 3) this.p[k] -= by; for (const r of [...this.rings, ...this.cmds]) r.mesh.position.z -= by; for (const o of this.bananas) o.position.z -= by; }
+  shift(by) { for (let k = 2; k < this.p.length; k += 3) this.p[k] -= by; for (const r of [...this.rings, ...this.cmds]) r.mesh.position.z -= by; for (const o of this.bananas) o.position.z -= by; for (const p of this.swPts) p[2] -= by; }
   clear() {
     this.life.fill(0);
+    this.swActive = false; this.swAge = 0; this.swCount = 0; this.swMesh.visible = false;
     for (const r of this.rings) { r.active = false; r.mesh.visible = false; }
     for (const r of this.cmds) { r.active = false; r.mesh.visible = false; }
     for (const o of this.bananas) this.bg.remove(o);

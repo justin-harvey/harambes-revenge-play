@@ -4,15 +4,15 @@
 // Modes (docs/RULES.md "Modes"): kind 'classic' | 'daily' | 'endless'. Anything from outside (today's date, remembered
 // rivals) comes in as plain options; what the view should remember goes out in m.stats (stats.rivals).
 // The view reads positions and bone matrices, and reacts to events. It never changes anything in here.
-import { Gorilla } from './gorilla.js?v=b422ca1';
-import { Crowd } from './crowd.js?v=b422ca1';
-import { Street } from './street.js?v=b422ca1';
-import { KO, PENGUIN_KO } from './names.js?v=b422ca1';
-import { PLANS, Mind } from './mind.js?v=b422ca1';
-import { makeNames } from './names.js?v=b422ca1';
-import { NB } from './skeleton.js?v=b422ca1';
-import * as R from './rules.js?v=b422ca1';
-import { clamp, rnd, random, pick, wrap, seedRng, rngState } from './math.js?v=b422ca1';
+import { Gorilla } from './gorilla.js?v=fa1484d';
+import { Crowd } from './crowd.js?v=fa1484d';
+import { Street } from './street.js?v=fa1484d';
+import { KO, PENGUIN_KO } from './names.js?v=fa1484d';
+import { PLANS, Mind } from './mind.js?v=fa1484d';
+import { makeNames } from './names.js?v=fa1484d';
+import { NB } from './skeleton.js?v=fa1484d';
+import * as R from './rules.js?v=fa1484d';
+import { clamp, rnd, random, pick, wrap, seedRng, rngState } from './math.js?v=fa1484d';
 const { sin, cos, hypot, atan2, max, min, abs } = Math, { MOVES, GORILLA, MEN, MATCH, BANANA, COMBO } = R;
 const o3 = new Float32Array(3), o2 = new Float32Array(2), OFFSTAGE = 200; // benched endless men wait this far away, hidden
 // what the feed says about rivals and reinforcements; picked by grudge or wave number, never by dice
@@ -51,7 +51,7 @@ export class Match {
     this.mode = 'ready'; this.t = 0; this.endT = 0; this.combo = 0; this.comboT = 0; this.want = null; this.wantT = 0; this.rescue = 0; this.wave = ''; this.bananas = []; this.bananaId = 0; this.thinkT = 0; this.lastWhy = ''; 
     this.doorT = 0; this.stats = { level: this.level, total: 0, escaped: false, t: 0, kos: 0, how: {}, combo: 0, grabs: 0, thrown: 0, bananas: 0, rescued: 0, hurt: 0, score: 0, won: false, hp: GORILLA.hp,
       kind: this.kind, crowd: this.crowdKind, difficulty: this.difficulty, date: this.date, waves: 0, men: this.crowd.left, left: this.crowd.left, rivals: this.rivalsIn.map(r => ({ ...r })), rival: '' };
-    if (this.street) Object.assign(this.stats, { outrun: 0, side: '', stalled: false, par: R.STREET.par, cars: 0, wrecks: 0 });
+    if (this.street) Object.assign(this.stats, { outrun: 0, side: '', stalled: false, par: R.STREET.par, cars: 0, wrecks: 0, carsThrown: 0 });
   }
   // a level with `run` (the street): he always goes forward, inside the street's edges, and the street places the men. Otherwise none of it
   runOn() { const g = this.g, c = this.crowd, on = !!this.L.run, S = R.STREET;
@@ -83,7 +83,15 @@ export class Match {
   act(button) {
     if (this.mode !== 'play') return 'not playing'; const g = this.g, move = R.resolve(button, g), no = R.refusal(move, g);
     if (no) { if ((no === 'busy' || no === 'airborne') && (button === 'punch' || button === 'grab')) { this.want = button; this.wantT = MATCH.buffer; } return no; }
-    if (move === 'punch') g.side = -g.side; if (move === 'leap') g.stam -= GORILLA.leapCost; if (move === 'shake') g.shakeCd = MOVES.shake.cooldown; if (move === 'roar') { if (g.holding) this.hooks.release(); g.roarCd = MOVES.roar.cooldown; }
+    if (move === 'punch') g.side = -g.side; if (move === 'leap') g.stam -= GORILLA.leapCost; if (move === 'shake') g.shakeCd = MOVES.shake.cooldown; if (move === 'roar') { if (g.holding) this.hooks.release(); if (g.holdingCar && this.street) this.street.releaseCar(this, true); g.roarCd = MOVES.roar.cooldown; }
+    if (move === 'grab' && this.street && !g.holding && !g.holdingCar) {
+      const hitCar = this.street.findCar(g, this.input.aim);
+      if (hitCar) {
+        const fx = sin(this.input.aim), fz = cos(this.input.aim); let manD = 1e9;
+        for (const m of this.crowd.men) { if (m.state === 'climb' || m.state === 'jump' || m.state === 'held' || m.hidden) continue; const dx = m.x - g.x, dz = m.z - g.z, d = hypot(dx, dz), f = (dx * fx + dz * fz) / (d + 1e-4); if (d <= MOVES.grab.reach && f >= MOVES.grab.cone && d < manD) manD = d; }
+        if (hitCar.d < manD + .6) { this.street.grabCar(this, hitCar.car); g.start('grabCar'); return ''; }
+      }
+    }
     g.start(move); return '';
   }
 
@@ -96,9 +104,9 @@ export class Match {
     // punches lean towards the nearest man you are roughly looking at
     if (g.act === 'punch') { if (g.at < .15) { let b = null, bs = 1e9; for (const m of crowd.men) { if (!crowd.standing(m)) continue; const a = wrap(atan2(m.x - g.x, m.z - g.z) - aim), d = hypot(m.x - g.x, m.z - g.z), s = d + abs(a) * 2; if (d < 3.6 && abs(a) < .9 && s < bs) { bs = s; b = a; } } this.assist = b === null ? aim : aim + b * .8; } inp.aim = this.assist ?? aim; } this.aimed = inp.aim;
     g.load = 0; for (const s of crowd.seat) if (s >= 0) g.load++; if (this.street) g.drag = this.street.drag(g, crowd);
-    g.update(dt, inp, this.hooks); inp.aim = aim; crowd.update(dt, g, this.hooks, this.mode); if (g.holding) { g.fistPos(1, o3); crowd.holdAt(g.holding, o3); }
+    g.update(dt, inp, this.hooks); inp.aim = aim; crowd.update(dt, g, this.hooks, this.mode); if (g.holding) { g.fistPos(1, o3); crowd.holdAt(g.holding, o3); } if (g.holdingCar && this.street) this.street.holdCar(g);
     if (this.street) this.street.step(this, dt);
-    for (const b of this.bananas) b.t += dt; if (play && g.y < .6) { const i = this.bananas.findIndex(b => b.t > .5 && hypot(b.x - g.x, b.z - g.z) < 1.9); if (i >= 0) { const [b] = this.bananas.splice(i, 1); g.hp = min(GORILLA.hp, g.hp + BANANA.heal); this.stats.bananas++; if (!g.act) g.start('eat'); this.emit('eat', b); } }
+    for (const b of this.bananas) b.t += dt; if (play && g.y < .6) { const i = this.bananas.findIndex(b => b.t > .5 && hypot(b.x - g.x, b.z - g.z) < 1.9); if (i >= 0) { const [b] = this.bananas.splice(i, 1); g.hp = min(GORILLA.hp, g.hp + BANANA.heal); this.stats.bananas++; if (!g.act && !g.holdingCar) g.start('eat'); this.emit('eat', b); } }
     if (this.comboT > 0) { this.comboT -= dt; if (this.comboT <= 0) this.combo = 0; } this.thinkT -= dt;
     if (this.mode === 'intro') { this.endT += dt; if (this.endT > MATCH.introTime) { this.mode = 'play'; this.t0 = crowd.t; crowd.t0 = crowd.t; this.emit('fight'); this.waveT = R.endlessGap(1); for (const r of this.rivals) this.emit('rival', { man: crowd.men[r.i], grudge: r.grudge, line: RIVAL_BACK[min(r.grudge, RIVAL_BACK.length) - 1] }); } }
     else if (this.mode === 'won' || this.mode === 'lost') { const p = this.endT; this.endT += dt; if (this.mode === 'won' && p < MATCH.victoryRoar && this.endT >= MATCH.victoryRoar) { g.start('roar'); this.emit('victory'); } if (p < MATCH.endDelay && this.endT >= MATCH.endDelay) this.emit('over', { won: this.mode === 'won' }); }
@@ -106,7 +114,7 @@ export class Match {
   }
   // damage from anything that is not a man (the street's traffic): the same end as a blow, if it is the last straw
   wound(d) { const g = this.g; if (this.mode !== 'play' || g.dead) return; g.hp -= d; g.hurt = 1; this.stats.hurt += d;
-    if (g.hp <= 0) { g.hp = 0; g.dead = true; g.act = null; if (g.holding) this.hooks.release(); for (const q of this.crowd.men) if (q.state === 'climb') this.crowd.hit(q, rnd(-3, 3), 3, rnd(-3, 3), 0, 'shake', this.hooks); this.finish(false); } }
+    if (g.hp <= 0) { g.hp = 0; g.dead = true; g.act = null; if (g.holding) this.hooks.release(); if (g.holdingCar && this.street) this.street.releaseCar(this, true); for (const q of this.crowd.men) if (q.state === 'climb') this.crowd.hit(q, rnd(-3, 3), 3, rnd(-3, 3), 0, 'shake', this.hooks); this.finish(false); } }
   // a door level: he is out when he reaches it and nobody is standing in the doorway
   atDoor(dt) { const g = this.g, D = this.L.door; this.doorT -= dt; if (g.air || hypot(g.x - D.x, g.z - D.z) > D.reach) return; const n = this.crowd.inDoorway();
     if (!n) { this.stats.escaped = true; this.emit('escaped'); this.finish(true); } else if (this.doorT <= 0) { this.doorT = 2.5; this.emit('blocked', { count: n }); } }
@@ -132,6 +140,8 @@ export class Match {
         else { const side = g.side * -M.sweep; crowd.hit(m, sin(f) * 14 * big + cos(f) * side + gx * .8, rnd(3.5, 7.5), cos(f) * 14 * big - sin(f) * side + gz * .8, dmg, club ? 'club' : 'punch', H, rnd(-9, 9)); } }
       if (self.street) self.street.fist(self, x, y, z, club);   // and any car in the way
       if (hits.length) { if (club && g.holding && !g.hitSet.has('c')) { g.hitSet.add('c'); g.holding.clubbed++; } self.emit('impact', { men: hits, club: !!club, sweet }); } },
+    liftCar() { if (self.g.holdingCar) self.emit('carLift', { car: self.g.holdingCar }); },
+    releaseCar() { if (self.g.holdingCar && self.street) self.street.releaseCar(self, false); },
     grab() { const { g, crowd } = self, m = crowd.grab(g, self.input.aim); if (m) { g.holding = m; m.clubbed = 0; self.rescue = 0; self.stats.grabs++; } self.emit(m ? 'grab' : 'grabMiss', { man: m }); },
     release() { const { g, crowd, input } = self, m = g.holding; if (!m) return; g.holding = null; const a = input.aim, v = MOVES.throw.speed; self.stats.thrown++; crowd.release(m, sin(a) * v, clamp(4.8 - (input.pitch || 0) * 9, 2, 11), cos(a) * v, H); self.emit('throw', { man: m }); },
     jump() { const { g, input } = self; if (g.run) { g.vy = 9.4; g.vx = clamp(input.mx, -1, 1) * g.run.side * 1.25; g.vz = max(g.vz, g.run.pace); self.emit('jump'); return; }   // on a run a leap carries on forward, steered
@@ -141,7 +151,7 @@ export class Match {
     shake() { const { g, crowd } = self; let n = 0; for (const m of crowd.men) if (m.state === 'climb') { const a = atan2(m.cx - g.x, m.cz - g.z) + rnd(-.5, .5), s = rnd(7, 12); crowd.hit(m, sin(a) * s, rnd(4, 8), cos(a) * s, MOVES.shake.dmg, 'shake', H, rnd(-12, 12)); m.thrown = true; n++; } self.emit('shake', { men: n }); },
     climb(m) { self.emit('climb', { man: m }); },
     hurt(m, how) { const { g } = self; if (self.mode !== 'play' || g.dead) return; const d = R.damageToGorilla(MEN[how] * self.crowd.K.dmg, g.act, self.diff); g.hp -= d; g.hurt = 1; self.stats.hurt += d; m.dealt = (m.dealt || 0) + d; m.mind.cheer(.06); self.emit('hurt', { man: m, how, damage: d });
-      if (g.hp <= 0) { g.hp = 0; g.dead = true; g.act = null; if (g.holding) H.release(); for (const q of self.crowd.men) if (q.state === 'climb') self.crowd.hit(q, rnd(-3, 3), 3, rnd(-3, 3), 0, 'shake', H); self.finish(false); return; }
+      if (g.hp <= 0) { g.hp = 0; g.dead = true; g.act = null; if (g.holding) H.release(); if (g.holdingCar && self.street) self.street.releaseCar(self, true); for (const q of self.crowd.men) if (q.state === 'climb') self.crowd.hit(q, rnd(-3, 3), 3, rnd(-3, 3), 0, 'shake', H); self.finish(false); return; }
       if (g.holding && how !== 'climber' && g.act !== 'throw' && ++self.rescue >= MEN.rescueHits) { const v = g.holding; g.holding = null; self.rescue = 0; self.crowd.drop(v); if (g.act === 'club') g.act = null; self.stats.rescued++; self.emit('rescued', { man: v, by: m }); } },
     trample(m) { self.emit('trample', { man: m }); },
     hit(m, how) { self.emit('hit', { man: m, how }); },

@@ -1,8 +1,8 @@
 // The player. Trunk is forward kinematics, all four limbs are two-bone IK, so knuckles and feet really plant
 // while walking, and every attack is just a path for a fist.
-import { B, NB, PARENT } from './skeleton.js?v=b422ca1';
-import { clamp, lerp, damp, smooth, wrap, qeuler, qmul, qrot, qframe, qnlerp, skinMat } from './math.js?v=b422ca1';
-import { GORILLA, GAIT, MATCH, moveSpeed } from './rules.js?v=b422ca1';
+import { B, NB, PARENT } from './skeleton.js?v=fa1484d';
+import { clamp, lerp, damp, smooth, wrap, qeuler, qmul, qrot, qframe, qnlerp, skinMat } from './math.js?v=fa1484d';
+import { GORILLA, GAIT, MATCH, moveSpeed } from './rules.js?v=fa1484d';
 export const GS = 1.3;
 const { sin, cos, PI, abs, max, min, hypot, atan2 } = Math, TAU = PI * 2;
 const t4 = new Float32Array(4), u4 = new Float32Array(4), w4 = new Float32Array(4), v3 = new Float32Array(3), t3 = new Float32Array(3), yq = new Float32Array(4);
@@ -18,7 +18,7 @@ const BACK_KEYS = ['py', 'pp', 'sp', 'cp'], BACK_INV = (() => { const n = 4, A =
   for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r; [A[c], A[p]] = [A[p], A[c]]; const d = A[c][c]; for (let k = 0; k < 2 * n; k++) A[c][k] /= d;
     for (let r = 0; r < n; r++) if (r !== c) { const f = A[r][c]; for (let k = 0; k < 2 * n; k++) A[r][k] -= f * A[c][k]; } }
   return A.map(r => r.slice(n)); })();
-export const DUR = { punch: .52, club: .60, grab: .42, throw: .55, leap: 9, land: .55, shake: .85, roar: 1.9, eat: .9 };
+export const DUR = { punch: .52, club: .60, grab: .42, grabCar: .72, throw: .55, throwCar: .62, leap: 9, land: .55, shake: .85, roar: 1.9, eat: .9 };
 
 export class Gorilla {
   // rig: { joints, matrices } – rest joints in, 18 3x4 bone matrices out
@@ -29,7 +29,7 @@ export class Gorilla {
     this.handHome = this.rest[B.handL].slice(); this.footHome = this.rest[B.footL].slice();
     this.lim = [this.handHome.slice(), mir(this.handHome, -1), this.footHome.slice(), mir(this.footHome, -1)]; this.fol = [0, 0]; this.hpitch = [0, 0]; this.fpitch = [0, 0]; this.shLoad = [0, 0]; this.gait = null; this.reset();
   }
-  reset() { this.hpitch = [0, 0]; this.fpitch = [0, 0]; this.shLoad = [0, 0]; this.gait = null; Object.assign(this, { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, phase: 0, hp: GORILLA.hp, stam: GORILLA.stamina, act: null, at: 0, side: 1, holding: null, speed: 0, air: false, hurt: 0, roarCd: 0, shakeCd: 0, dead: false, t: 0, load: 0, hitSet: new Set(), grip: 1, lookYaw: 0, running: false, tired: false, deadT: 0, aimed: 0, run: null, drag: 0 }); }
+  reset() { this.hpitch = [0, 0]; this.fpitch = [0, 0]; this.shLoad = [0, 0]; this.gait = null; Object.assign(this, { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, phase: 0, hp: GORILLA.hp, stam: GORILLA.stamina, act: null, at: 0, side: 1, holding: null, holdingCar: null, carAim: 0, speed: 0, air: false, hurt: 0, roarCd: 0, shakeCd: 0, dead: false, t: 0, load: 0, hitSet: new Set(), grip: 1, lookYaw: 0, running: false, tired: false, deadT: 0, aimed: 0, run: null, drag: 0 }); }
   // a level can give him its own edges (bound(g), instead of the round arena), its own floor (floorAt(x, z), instead of flat ground at 0),
   // and a run: { pace, side, roof } (always forward down +z at pace, steering across at side: the street)
   bound = null; floorAt = null;
@@ -41,15 +41,15 @@ export class Gorilla {
     this.t += dt; this.hurt = max(0, this.hurt - dt * 4); this.roarCd = max(0, this.roarCd - dt); this.shakeCd = max(0, this.shakeCd - dt); if (this.act) this.at += dt;
     const a = this.act, rooted = this.dead || a === 'roar' || a === 'shake' || a === 'land' || a === 'eat'; let mx = input.mx, mz = input.mz; const want = this.run ? 1 : hypot(mx, mz);
     const run = input.run && want > .1 && this.stam > 0 && !rooted && !this.tired; this.stam = clamp(this.stam + (run ? -GORILLA.sprintCost : GORILLA.staminaRegen) * dt, 0, GORILLA.stamina); if (this.stam <= 0) this.tired = true; if (this.stam > GORILLA.recoverAt) this.tired = false; this.running = run;
-    const top = moveSpeed(run, this.load, a), U = this.run;
+    const top = moveSpeed(run, this.load, a, !!this.holdingCar), U = this.run;
     // on a run he always goes forward: the stick only steers. Climbers and swings slow him as they slow a walk; men in the way (drag) only slow a cruise
     if (U && !this.dead) { const f = top / (run ? GORILLA.run : GORILLA.walk), up = this.y > .5 && !this.air ? U.roof : 1; mx = rooted ? 0 : clamp(mx, -1, 1) * U.side * f / top; mz = rooted ? 0 : (run ? GORILLA.run : U.pace * (1 - this.drag)) * f * up / top; }
     if (!this.air) { const k = (rooted ? 9 : 7) * this.grip, tx = rooted ? 0 : mx * top, tz = rooted ? 0 : mz * top; this.vx = damp(this.vx, tx, k, dt); this.vz = damp(this.vz, tz, k, dt); }
     else { this.vy -= 21 * dt; this.y += this.vy * dt; const fl = this.floorAt ? this.floorAt(this.x, this.z) : 0; if (this.y <= fl) { this.y = fl; this.air = false; this.vx *= .2; this.vz *= .2; if (U) this.vz = max(this.vz, U.pace * .5); this.start('land'); ev.slam(); } }
     this.x += this.vx * dt; this.z += this.vz * dt; if (this.bound) this.bound(this); else { const R = hypot(this.x, this.z), LIM = MATCH.arena; if (R > LIM) { this.x *= LIM / R; this.z *= LIM / R; } }
     if (this.floorAt && !this.air) { const fl = this.floorAt(this.x, this.z); if (fl < this.y - .05) { this.air = true; this.vy = 0; } else if (fl > this.y) this.y = fl; }   // off the end of a roof, or a step up
-    this.speed = hypot(this.vx, this.vz); const attacking = a === 'punch' || a === 'club' || a === 'grab' || a === 'throw';
-    if (!this.dead && !this.air) { const ty = attacking || this.holding && want < .1 ? input.aim : want > .1 && !rooted ? atan2(mx, mz) : a === 'roar' ? this.yaw : this.yaw; this.turn = wrap(ty - this.yaw); this.yaw += clamp(this.turn * (attacking ? 16 : 8) * dt, -7 * dt * (attacking ? 2 : 1), 7 * dt * (attacking ? 2 : 1)); }
+    this.speed = hypot(this.vx, this.vz); const attacking = a === 'punch' || a === 'club' || a === 'grab' || a === 'throw' || a === 'grabCar' || a === 'throwCar';
+    if (!this.dead && !this.air) { const ty = a === 'grabCar' ? (this.at / DUR.grabCar < .35 ? this.carAim : input.aim) : attacking || (this.holding || this.holdingCar) && want < .1 ? input.aim : want > .1 && !rooted ? atan2(mx, mz) : a === 'roar' ? this.yaw : this.yaw; this.turn = wrap(ty - this.yaw); this.yaw += clamp(this.turn * (attacking ? 16 : 8) * dt, -7 * dt * (attacking ? 2 : 1), 7 * dt * (attacking ? 2 : 1)); }
     this.lookYaw = clamp(wrap(input.aim - this.yaw), -1, 1);
     this.pose(dt, ev); if (a && this.act === a && this.at >= DUR[a]) this.act = null; this.solve(dt);
   }
@@ -73,7 +73,8 @@ export class Gorilla {
     // gallop, a rocking horse: the feet push from behind his middle, tipping him nose-down until the hands land (most at .42 of the cycle);
     // the hands push from in front, tipping him back nose-up into the flight, where his front is high and all four gather under him.
     // He is lowest at the middle of each support and highest in the flight
-    const gf = (f - FLIGHT + 1) % 1, gk = amp * gallop, wk = amp * (1 - gallop);
+    const bScale = this.holdingCar && !this.dead ? .25 : 1;
+    const gf = (f - FLIGHT + 1) % 1, gk = amp * gallop * bScale, wk = amp * (1 - gallop) * bScale;
     T.py += gk * BACK.heave * (cos(gf * TAU) + .55 * cos(gf * 2 * TAU));
     // the back (GAIT.back): the hips, the withers and the middle of the back each have their own lift, from the limbs under them, and the
     // pelvis height, pelvis pitch and spine pitch are solved to give all three. The back bends between his hips and his shoulders
@@ -118,8 +119,44 @@ export class Gorilla {
       const H = path(r, [[0, [.48, .5, .5]], [.18, [.78, 1.25, -.85]], [.29, [1.02, 1.15, .42]], [.40, [.02, this.low ? .55 : 1.02, 1.42]], [.58, [-.46, .88, 1.05]], [1, [.48, .35, .45]]]); const i = sd > 0 ? 0 : 1; L[i] = mir(H, sd); if (i) fr = 1; else fl = 1; if (!this.holding) L[1 - i] = [.48 * -sd, .26, .48]; if (r > .26 && r < .60) ev.fist(i, 1.25, 0); if (this.holding && i === 0) { L[1] = [-.7, 1.5, .5]; fr = 1; } }
     if (a === 'club') { const r = u / DUR.club, h = ease(seg(r, .30, .58)); ready(ease(seg(r, 0, .25)) * (1 - ease(seg(r, .8, 1))) * 1.5); T.cy += lerp(-.75, .95, h) * (1 - seg(r, .8, 1)); T.pw += lerp(-.3, .35, h) * (1 - seg(r, .8, 1)); T.jaw = .5; L[1] = path(r, [[0, [-.62, 1.55, .72]], [.30, [-1.15, 1.45, .1]], [.44, [-.5, 1.05, 1.35]], [.60, [.75, 1.10, 1.0]], [1, [-.62, 1.55, .72]]]); fr = 1; if (r > .30 && r < .66) ev.fist(1, 2.3, 1); }
     if (a === 'grab') { const r = u / DUR.grab, h = ease(seg(r, .0, .38)) * (1 - ease(seg(r, .6, 1))); ready(h * .7); T.cy += h * .55; T.pz = h * .12; L[1] = path(r, [[0, [-.48, .4, .5]], [.4, [-.10, .80, 1.42]], [1, [-.6, 1.3, .7]]]); fr = 1; if (r > .34 && !this.fired) { this.fired = true; ev.grab(); } }
+    if (a === 'grabCar') {
+      const r = clamp(u / DUR.grabCar, 0, 1);
+      const press = ease(seg(r, .54, .88));
+      T.py = lerp(lerp(-.22, .04, ease(seg(r, .22, .62))), .06, press);
+      T.pp = lerp(lerp(.25, -.68, ease(seg(r, .24, .62))), -.80, press);
+      T.sp = lerp(lerp(.12, -.04, ease(seg(r, .24, .62))), -.05, press);
+      T.cp = lerp(lerp(.10, -.04, ease(seg(r, .24, .62))), -.05, press);
+      T.pz = lerp(0, .08, press);
+      T.hp = lerp(lerp(-.25, .28, ease(seg(r, .24, .62))), .38, press);
+      T.jaw = ease(seg(r, .22, .45)) * (1 - .5 * ease(seg(r, .75, 1))) * .60;
+      if (r > .20 && r < .72) T.pr += sin(u * 48) * .014;
+      const hx = path(r, [[0, [.56, .34, .96]], [.24, [.56, .34, .96]], [.44, [.62, .92, .92]], [.62, [.62, 1.48, .74]], [.84, [.58, 2.80, .18]], [1, [.58, 2.68, .16]]]);
+      L[0] = hx; L[1] = mir(hx, -1); fl = fr = 1;
+      const brace = smooth(0, .16, r) * (1 - smooth(.65, .95, r));
+      L[2] = mix3(L[2], [.44, .16, -.68], brace); L[3] = mix3(L[3], [-.44, .16, -.68], brace);
+      if (r > .20 && !this.fired) { this.fired = true; ev.liftCar?.(); }
+    }
     if (a === 'throw') { const r = u / DUR.throw, h = ease(seg(r, .36, .56)); ready(1.6 * (1 - ease(seg(r, .75, 1)))); T.cy += lerp(-.6, .8, h) * (1 - seg(r, .75, 1)); T.jaw = h * .6; T.pz = h * .2; L[1] = path(r, [[0, [-.62, 1.55, .72]], [.36, [-.75, 1.95, -.35]], [.56, [-.1, 1.65, 1.35]], [1, [-.48, .4, .5]]]); fr = 1; if (r > .50 && !this.fired) { this.fired = true; ev.release(); } }
+    if (a === 'throwCar') {
+      const r = clamp(u / DUR.throwCar, 0, 1), back = ease(seg(r, 0, .36)), h = ease(seg(r, .36, .56)), rec = ease(seg(r, .64, 1));
+      T.pp = lerp(lerp(-.78, -1.02, back), .18, h) * (1 - rec);
+      T.sp = lerp(lerp(-.05, -.16, back), .16, h) * (1 - rec);
+      T.cp = lerp(lerp(-.05, -.12, back), .14, h) * (1 - rec);
+      T.pz = lerp(lerp(.06, -.12, back), .22, h) * (1 - rec);
+      T.py = lerp(lerp(.05, .08, back), -.08, h) * (1 - rec);
+      T.hp = lerp(lerp(.38, .42, back), -.15, h) * (1 - rec);
+      T.jaw = max(lerp(.18, .55, back), h * .90) * (1 - rec);
+      const hx = path(r, [[0, [.58, 2.68, .16]], [.36, [.56, 2.74, -.34]], [.46, [.54, 2.38, .62]], [.56, [.48, 1.45, 1.28]], [.78, [.46, .72, .92]], [1, [.48, .35, .45]]]);
+      L[0] = hx; L[1] = mir(hx, -1); fl = fr = 1 - ease(seg(r, .74, 1));
+      if (r > .48 && !this.fired) { this.fired = true; ev.releaseCar?.(); }
+    }
     if (a === 'leap') { const k = clamp(u / .25, 0, 1); T.pp = -.55 * k + smooth(.3, -7, this.vy) * .5; T.jaw = .6; T.hp = .3; const up = 1 - smooth(2, -8, this.vy); for (const i of [0, 1]) { const m = i ? -1 : 1; L[i] = mix3([.44*m, 1.15, 1.15], [.58*m, 2.10, .44], ease(k) * (.35 + .65 * up)); L[2+i] = [.42*m, .44, -.64]; } fl = fr = 1; if (!this.air && !this.fired && u > .10) { this.fired = true; this.air = true; this.y += .01; ev.jump(); } if (!this.air && !this.fired) { T.py = -.25; T.pp = .1; for (let i = 0; i < 4; i++) L[i] = home[i]; } }
+    if (this.holdingCar && a !== 'grabCar' && a !== 'throwCar' && !this.dead) {
+      const cb = sin(ph * 2) * .04 * amp, cs = sin(ph) * .045 * amp;
+      if (a === 'leap') { T.pp = -.66; T.hp = .34; }
+      else { T.pp = -.78; T.py += .05 - abs(sin(ph)) * .032 * amp; T.pz += .06; T.sp = -.05; T.cp = -.05; T.hp = .38; T.jaw = max(T.jaw, .18); T.pr += sin(ph) * .075 * amp; T.px += sin(ph) * .038 * amp; }
+      L[0] = [.58 + cs, 2.68 + cb, .16]; L[1] = [-.58 + cs, 2.68 + cb, .16]; fl = fr = 1;
+    }
     if (a === 'land') { const r = 1 - ease(seg(u, .12, DUR.land)); T.py = -.28 * r; T.pp += .22 * r; T.jaw = .7 * r; T.hp -= .4 * r; for (const i of [0, 1]) { const m = i ? -1 : 1; L[i] = mix3(L[i], [.44*m, .24, .74], r); L[2+i] = mix3(L[2+i], [.39*m, .16, -.74], r); } }
     if (a === 'shake') { const r = sin(seg(u, 0, DUR.shake) * PI), w = sin(u * 36); T.pr += w * .30 * r; T.cr = -w * .25 * r; T.cy += cos(u * 36) * .3 * r; T.hy = w * .6 * r; T.hp += .25 * r; T.jaw = .5 * r; T.py -= .06 * r; if (u > .25 && !this.fired) { this.fired = true; ev.shake(); } }
     if (a === 'roar') { const on = ease(seg(u, 0, .22)) * (1 - ease(seg(u, 1.6, 1.9))), beat = u < .95; T.pp = -.92 * on; T.py = .10 * on; T.pz = .10 * on; T.sp = -.08 * on; T.hp = (beat ? .55 : .05) * on; T.jaw = beat ? .15 : .95 * ease(seg(u, .95, 1.1)) * on; T.hy = beat ? 0 : sin(u * 9) * .25; if (!beat) { T.cp = (-.18 + sin(u * 50) * .02) * on; }

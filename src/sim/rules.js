@@ -81,7 +81,7 @@ export const strikeGap = left => MEN.strikeGap[0] + (MEN.strikeGap[1] - MEN.stri
 export const climberSlots = (t, left, diff) => Math.min(MEN.seats, Math.floor((1 + t * .02 + (1 - left / MATCH.men) * 6) * diff.pressure));
 // a banana drops on every 12th KO unless the arena already holds the maximum
 export const bananaDue = (kos, left, onGround) => kos > 0 && left > 0 && kos % BANANA.everyKOs === 0 && onGround < BANANA.max;
-export const moveSpeed = (run, climbers, act) => (run ? GORILLA.run : GORILLA.walk) * (1 - Math.min(climbers, GORILLA.slowMaxClimbers) * GORILLA.slowPerClimber) * (act === 'punch' || act === 'club' ? .55 : act === 'grab' || act === 'throw' ? .6 : 1);
+export const moveSpeed = (run, climbers, act, carryingCar = false) => (run ? GORILLA.run : GORILLA.walk) * (1 - Math.min(climbers, GORILLA.slowMaxClimbers) * GORILLA.slowPerClimber) * (act === 'punch' || act === 'club' || act === 'throwCar' ? .55 : act === 'grabCar' ? .45 : act === 'grab' || act === 'throw' ? .6 : 1) * (carryingCar ? STREET.grab.carrySpeed : 1);
 export const canTrample = (running, speed, into) => running && speed > GORILLA.trampleSpeed && into > GORILLA.trampleInto;
 // may this move start? Returns '' for yes, otherwise the reason, so UI and tests can say why
 export function refusal(move, g) {
@@ -91,10 +91,10 @@ export function refusal(move, g) {
   return '';
 }
 // one button, different move depending on whether your hand is full of man
-export const resolve = (button, g) => button === 'punch' ? (!g.holding ? 'punch' : g.holding.clubbed >= MOVES.club.uses ? 'throw' : 'club') : button === 'grab' ? (g.holding ? 'throw' : 'grab') : button;
+export const resolve = (button, g) => g.holdingCar ? (button === 'punch' || button === 'grab' ? 'throwCar' : button) : button === 'punch' ? (!g.holding ? 'punch' : g.holding.clubbed >= MOVES.club.uses ? 'throw' : 'club') : button === 'grab' ? (g.holding ? 'throw' : 'grab') : button;
 
 // Scoring: KOs are worth more in a streak and in style; finishing fast and healthy multiplies it
-export const KO_POINTS = { punch: 100, trample: 80, slam: 120, shake: 120, bowl: 200, throw: 150, club: 180, car: 60 };   // car: run over by the street's traffic (he only made them step into the road)
+export const KO_POINTS = { punch: 100, trample: 80, slam: 120, shake: 120, bowl: 200, throw: 150, club: 180, car: 60, carThrow: 220 };   // car: run over by the street's traffic (he only made them step into the road)
 export const koScore = (how, combo) => Math.round((KO_POINTS[how] ?? 100) * (1 + Math.min(combo - 1, 20) * .1));
 export const finalScore = s => Math.round(s.score * (s.won ? 1 + clamp01((240 - s.t) / 240) + Math.max(0, s.hp) / 200 : 1));
 export const RANKS = [[0, 'Zoo exhibit'], [4000, 'Angry houseplant'], [8000, 'Mid-sized primate'], [13000, 'Silverback'], [20000, 'Natural disaster'], [30000, 'Harambe']];
@@ -230,6 +230,9 @@ export const fightLevelOf = n => LEVELS[n] && !LEVELS[n].puzzle ? n : FIGHT_LEVE
 //   thrown (a flying man hitting it faster than speed m/s), stomp (landing on its roof), slam (a ground slam within slamR m, less
 //   further out), crash (a crossing car running into him). reach: how far outside a car's box a fist still lands. When it is
 //   wrecked its roof comes down to crush of its height (low enough to step onto), a crossing car stops for good, and he scores points
+// grab: grabbing a car (parked or crossing) with both hands, hoisting it overhead, and hurling it down the avenue. reach: max m from
+//   the car's footprint; cone: min aim dot (relaxed when closer than close m); carrySpeed: speed multiplier while carrying; speed/up/grav:
+//   throw launch and arc; hitR/dmg: flying hit on men; splashR/splashDmg: ground crash wave; carDmg: dent dealt to cars struck
 export const STREET = {
   length: 1220, road: 7.5, car: { w: 1.9, l: 4.4, h: 1.45, gap: 1.1 }, pave: 4, block: 80, cross: 14,
   fork: { at: 1120, median: .6 }, shift: 100, map: { x: -40, ahead: 1700 },
@@ -239,4 +242,5 @@ export const STREET = {
   traffic: { dir: -1, busy: .85, lanes: [-1.7, 1.7], from: 24, speed: [7, 10], accel: 5, brake: 11, space: 1.6, gap: [2.6, 5.6], ahead: 75, behind: 30,
     react: .45, radius: .6, hit: { dmg: 8, shove: 5.5, slow: .35, wait: 1.3 }, bowl: { dmg: 2, speed: 2.5 }, honk: 1.6 },
   wreck: { hp: { car: 6, taxi: 6, van: 9 }, punch: 1.5, club: 2.5, thrown: 2, speed: 6, stomp: 3.5, slam: 2.5, slamR: 4.2, crash: 2, reach: .3, crush: .46, points: 250 },
+  grab: { reach: 2.6, cone: .15, close: 1.3, carrySpeed: .82, speed: 22, up: 2.6, grav: 18, hitR: 2.4, dmg: 5, splashR: 4.0, splashDmg: 3, carDmg: 6 },
 };
