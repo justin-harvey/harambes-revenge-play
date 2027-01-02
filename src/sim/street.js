@@ -3,10 +3,10 @@
 // Everything is in the street frame of STREET in rules.js: +z is forward, his left is +x. The sim keeps him near z = 0: every
 // STREET.shift metres it moves everyone back by that much (the ragdoll grid only reaches about 280 m), and `off` says how far in all,
 // so a thing at street z = Z is at sim z = Z - off. Cars (and later the items) are kept in the street frame, because they never move.
-import { STREET as S, GORILLA, damageToGorilla } from './rules.js?v=8759b28';
-import { B, NB } from './skeleton.js?v=8759b28';
-import { DUR } from './gorilla.js?v=8759b28';
-import { clamp, lerp, rnd, random, smooth, wrap, qeuler, qmul, qnlerp, qrot } from './math.js?v=8759b28';
+import { STREET as S, GORILLA, damageToGorilla } from './rules.js?v=98da37d';
+import { B, NB } from './skeleton.js?v=98da37d';
+import { DUR } from './gorilla.js?v=98da37d';
+import { clamp, lerp, rnd, random, smooth, wrap, qeuler, qmul, qnlerp, qrot } from './math.js?v=98da37d';
 const { abs, sign, max, min, floor, round, sin, cos, hypot, atan2, PI } = Math;
 const ROOTED = new Set(['roar', 'shake', 'land', 'eat', 'grabCar', 'throwCar']);   // standing still on purpose is not being stopped
 const T = S.traffic, W = S.wreck, G = S.grab, HALF = S.car.w / 2;   // a crossing car lies across the avenue: its length along x, its width along z

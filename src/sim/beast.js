@@ -5,8 +5,8 @@
 //   solves the legs and fills W: one 3x4 row-major matrix per bone, rest pose to world, the same as animalmesh.js computeBoneMatrices,
 //   so the view copies W straight into its bone texture. J holds each joint in the world, P the tips (snout, jaw, tail, feet).
 // Frame: +y up, +z forward at yaw 0 (forward is (sin yaw, cos yaw), as for the gorilla), rotations are YXZ Euler about each rest joint.
-import { clamp, lerp, damp, wrap } from './math.js?v=8759b28';
-import { PIT } from './rules.js?v=8759b28';
+import { clamp, lerp, damp, wrap } from './math.js?v=98da37d';
+import { PIT } from './rules.js?v=98da37d';
 const { sin, cos, atan2, hypot, acos, asin, max, min, PI, abs } = Math;
 const PO = PIT.pose;
 

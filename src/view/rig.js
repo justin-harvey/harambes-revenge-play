@@ -1,7 +1,7 @@
 // Shared GPU skinning: every character's 18 bone matrices live in one row of a float texture,
 // so any number of instances of a mesh is a single draw call.
 import * as THREE from 'three';
-import { NB } from '../sim/skeleton.js?v=8759b28';
+import { NB } from '../sim/skeleton.js?v=98da37d';
 
 export async function loadPack(url, onBytes) {
   const [info, buf] = await Promise.all([fetch(url + '.json').then(r => r.json()), fetch(url + '.bin').then(r => { if (!r.ok) throw new Error(url); return r.arrayBuffer(); })]);

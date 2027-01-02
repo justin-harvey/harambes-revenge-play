@@ -4,10 +4,10 @@
 //   straight line (the wall stops it, and it is dazed), the stegosaurus backs its tail towards him and swings it, and the
 //   brachiosaurus stands outside the pit and puts its head down where he is standing.
 // A beaten beast walks off, sits down and sulks. Nothing breaks and there is no blood.
-import { Beast } from './beast.js?v=8759b28';
-import { PIT, MOVES, damageToGorilla } from './rules.js?v=8759b28';
-import { clamp, lerp, damp, wrap, rnd, pick } from './math.js?v=8759b28';
-import { SULK, PIT_LINES } from './names.js?v=8759b28';
+import { Beast } from './beast.js?v=98da37d';
+import { PIT, MOVES, damageToGorilla } from './rules.js?v=98da37d';
+import { clamp, lerp, damp, wrap, rnd, pick } from './math.js?v=98da37d';
+import { SULK, PIT_LINES } from './names.js?v=98da37d';
 const { sin, cos, atan2, hypot, max, min, abs, sign, PI } = Math, OFFSTAGE = 200, o2 = new Float32Array(2);
 const ease = u => u * u * (3 - 2 * u), ATTACK = new Set(['wind', 'strike', 'charge', 'aim', 'ram', 'tossWind', 'toss', 'swing']);
 

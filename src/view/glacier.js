@@ -2,9 +2,9 @@
 // (jungle spilling over the top), and the staff door out. Same interface as world.js, so main.js can swap one for the other.
 // Stand-in art, all built in code: the art team can replace any of it.
 import * as THREE from 'three';
-import { smooth } from '../sim/math.js?v=8759b28';
-import { LEVELS } from '../sim/rules.js?v=8759b28';
-import { GroundField, GROUND_SPAN, WAVE_GLSL } from './ground.js?v=8759b28';
+import { smooth } from '../sim/math.js?v=98da37d';
+import { LEVELS } from '../sim/rules.js?v=98da37d';
+import { GroundField, GROUND_SPAN, WAVE_GLSL } from './ground.js?v=98da37d';
 const { sin, cos, PI, hypot, max, min, abs, sign, atan2 } = Math;
 let seed = 11; const R = (a = 1, b) => { seed = (seed * 16807) % 2147483647; const r = seed / 2147483647; return b === undefined ? r * a : a + r * (b - a); };
 const hash = (x, y) => { const s = sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
