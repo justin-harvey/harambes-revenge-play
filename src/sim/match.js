@@ -4,15 +4,15 @@
 // Modes (docs/RULES.md "Modes"): kind 'classic' | 'daily' | 'endless'. Anything from outside (today's date, remembered
 // rivals) comes in as plain options; what the view should remember goes out in m.stats (stats.rivals).
 // The view reads positions and bone matrices, and reacts to events. It never changes anything in here.
-import { Gorilla } from './gorilla.js?v=215ef1a';
-import { Crowd } from './crowd.js?v=215ef1a';
-import { Street } from './street.js?v=215ef1a';
-import { KO, PENGUIN_KO } from './names.js?v=215ef1a';
-import { PLANS, Mind } from './mind.js?v=215ef1a';
-import { makeNames } from './names.js?v=215ef1a';
-import { NB } from './skeleton.js?v=215ef1a';
-import * as R from './rules.js?v=215ef1a';
-import { clamp, rnd, random, pick, wrap, seedRng, rngState } from './math.js?v=215ef1a';
+import { Gorilla } from './gorilla.js?v=da0d7ba';
+import { Crowd } from './crowd.js?v=da0d7ba';
+import { Street } from './street.js?v=da0d7ba';
+import { KO, PENGUIN_KO } from './names.js?v=da0d7ba';
+import { PLANS, Mind } from './mind.js?v=da0d7ba';
+import { makeNames } from './names.js?v=da0d7ba';
+import { NB } from './skeleton.js?v=da0d7ba';
+import * as R from './rules.js?v=da0d7ba';
+import { clamp, rnd, random, pick, wrap, seedRng, rngState } from './math.js?v=da0d7ba';
 const { sin, cos, hypot, atan2, max, min, abs } = Math, { MOVES, GORILLA, MEN, MATCH, BANANA, COMBO } = R;
 const o3 = new Float32Array(3), o2 = new Float32Array(2), OFFSTAGE = 200; // benched endless men wait this far away, hidden
 // what the feed says about rivals and reinforcements; picked by grudge or wave number, never by dice
@@ -51,12 +51,12 @@ export class Match {
     this.mode = 'ready'; this.t = 0; this.endT = 0; this.combo = 0; this.comboT = 0; this.want = null; this.wantT = 0; this.rescue = 0; this.wave = ''; this.bananas = []; this.bananaId = 0; this.thinkT = 0; this.lastWhy = ''; 
     this.doorT = 0; this.stats = { level: this.level, total: 0, escaped: false, t: 0, kos: 0, how: {}, combo: 0, grabs: 0, thrown: 0, bananas: 0, rescued: 0, hurt: 0, score: 0, won: false, hp: GORILLA.hp,
       kind: this.kind, crowd: this.crowdKind, difficulty: this.difficulty, date: this.date, waves: 0, men: this.crowd.left, left: this.crowd.left, rivals: this.rivalsIn.map(r => ({ ...r })), rival: '' };
-    if (this.street) Object.assign(this.stats, { outrun: 0, side: '', stalled: false, par: R.STREET.par });
+    if (this.street) Object.assign(this.stats, { outrun: 0, side: '', stalled: false, par: R.STREET.par, cars: 0 });
   }
   // a level with `run` (the street): he always goes forward, inside the street's edges, and the street places the men. Otherwise none of it
   runOn() { const g = this.g, c = this.crowd, on = !!this.L.run, S = R.STREET;
     if (on) { this.street ||= new Street(); this.street.reset(c); g.run = { pace: S.pace[0], side: S.side, roof: S.roof }; } else this.street = null;
-    g.bound = on ? q => this.street.bound(q) : null; g.floorAt = on ? (x, z) => this.street.floorAt(x, z) : null; c.bound = on ? m => this.street.boundMan(m) : null; c.home = on; }
+    g.bound = on ? q => this.street.bound(q) : null; g.floorAt = on ? (x, z) => this.street.floorAt(x, z, g.y) : null; c.bound = on ? m => this.street.boundMan(m) : null; c.home = on; }
   // a level with a drop: he comes in from above, facing the door
   arrive() { const L = this.L, g = this.g; g.grip = L.grip ?? 1; if (!L.start) return; g.x = L.start[0]; g.z = L.start[1]; g.yaw = atan2(L.door.x - g.x, L.door.z - g.z); g.y = L.drop; g.vy = 0; g.air = true; }
   // the next level of a run, once this one is won: he keeps his score and at least hpFloor of his health. False if there is none
@@ -104,6 +104,9 @@ export class Match {
     else if (this.mode === 'won' || this.mode === 'lost') { const p = this.endT; this.endT += dt; if (this.mode === 'won' && p < MATCH.victoryRoar && this.endT >= MATCH.victoryRoar) { g.start('roar'); this.emit('victory'); } if (p < MATCH.endDelay && this.endT >= MATCH.endDelay) this.emit('over', { won: this.mode === 'won' }); }
     this.rng = rngState(); seedRng(outside);
   }
+  // damage from anything that is not a man (the street's traffic): the same end as a blow, if it is the last straw
+  wound(d) { const g = this.g; if (this.mode !== 'play' || g.dead) return; g.hp -= d; g.hurt = 1; this.stats.hurt += d;
+    if (g.hp <= 0) { g.hp = 0; g.dead = true; g.act = null; if (g.holding) this.hooks.release(); for (const q of this.crowd.men) if (q.state === 'climb') this.crowd.hit(q, rnd(-3, 3), 3, rnd(-3, 3), 0, 'shake', this.hooks); this.finish(false); } }
   // a door level: he is out when he reaches it and nobody is standing in the doorway
   atDoor(dt) { const g = this.g, D = this.L.door; this.doorT -= dt; if (g.air || hypot(g.x - D.x, g.z - D.z) > D.reach) return; const n = this.crowd.inDoorway();
     if (!n) { this.stats.escaped = true; this.emit('escaped'); this.finish(true); } else if (this.doorT <= 0) { this.doorT = 2.5; this.emit('blocked', { count: n }); } }

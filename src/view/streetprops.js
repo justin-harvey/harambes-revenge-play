@@ -2,7 +2,7 @@
 // Shared by the dressed street world (src/view/street.js) and tools/viewer.html (?m=props).
 // All dimensions follow STREET in src/sim/rules.js.
 import * as THREE from 'three';
-import { STREET as S } from '../sim/rules.js?v=215ef1a';
+import { STREET as S } from '../sim/rules.js?v=da0d7ba';
 
 const { PI, sin, cos, max, min } = Math;
 
@@ -71,7 +71,7 @@ export function canvasSignTex(w, h, draw) {
 }
 
 // ---------- Parked Cars (GaT-prep box kit: sedan, NYC yellow taxi, tall delivery van) ----------
-function makeVehicleGeos(kind) {
+export function makeVehicleGeos(kind) {
   const W = S.car.w;
   const spec = S.cars.find(c => c[0] === kind) || S.cars[0];
   const L = spec[2];

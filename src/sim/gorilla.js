@@ -1,8 +1,8 @@
 // The player. Trunk is forward kinematics, all four limbs are two-bone IK, so knuckles and feet really plant
 // while walking, and every attack is just a path for a fist.
-import { B, NB, PARENT } from './skeleton.js?v=215ef1a';
-import { clamp, lerp, damp, smooth, wrap, qeuler, qmul, qrot, qframe, qnlerp, skinMat } from './math.js?v=215ef1a';
-import { GORILLA, GAIT, MATCH, moveSpeed } from './rules.js?v=215ef1a';
+import { B, NB, PARENT } from './skeleton.js?v=da0d7ba';
+import { clamp, lerp, damp, smooth, wrap, qeuler, qmul, qrot, qframe, qnlerp, skinMat } from './math.js?v=da0d7ba';
+import { GORILLA, GAIT, MATCH, moveSpeed } from './rules.js?v=da0d7ba';
 export const GS = 1.3;
 const { sin, cos, PI, abs, max, min, hypot, atan2 } = Math, TAU = PI * 2;
 const t4 = new Float32Array(4), u4 = new Float32Array(4), w4 = new Float32Array(4), v3 = new Float32Array(3), t3 = new Float32Array(3), yq = new Float32Array(4);

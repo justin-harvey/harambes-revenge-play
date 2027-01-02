@@ -94,7 +94,7 @@ export function refusal(move, g) {
 export const resolve = (button, g) => button === 'punch' ? (!g.holding ? 'punch' : g.holding.clubbed >= MOVES.club.uses ? 'throw' : 'club') : button === 'grab' ? (g.holding ? 'throw' : 'grab') : button;
 
 // Scoring: KOs are worth more in a streak and in style; finishing fast and healthy multiplies it
-export const KO_POINTS = { punch: 100, trample: 80, slam: 120, shake: 120, bowl: 200, throw: 150, club: 180 };
+export const KO_POINTS = { punch: 100, trample: 80, slam: 120, shake: 120, bowl: 200, throw: 150, club: 180, car: 60 };   // car: run over by the street's traffic (he only made them step into the road)
 export const koScore = (how, combo) => Math.round((KO_POINTS[how] ?? 100) * (1 + Math.min(combo - 1, 20) * .1));
 export const finalScore = s => Math.round(s.score * (s.won ? 1 + clamp01((240 - s.t) / 240) + Math.max(0, s.hp) / 200 : 1));
 export const RANKS = [[0, 'Zoo exhibit'], [4000, 'Angry houseplant'], [8000, 'Mid-sized primate'], [13000, 'Silverback'], [20000, 'Natural disaster'], [30000, 'Harambe']];
@@ -216,10 +216,22 @@ export const fightLevelOf = n => LEVELS[n] && !LEVELS[n].puzzle ? n : FIGHT_LEVE
 //   men: how many wait at the first and the last cross street (the rest in between, 100 in all); wake: they come for him when he
 //   is this close (m); spill: how far up a cross street they may stand (m); behind: men this far behind him have given up
 //   par: a good time for the whole street (s)
+//   mid: the share of each crossing's men who wait instead halfway up the block before it, in the road, so the avenue is never empty
+// traffic: cars drive across the avenue at every cross street, out of the side street on his left and into the one on his right
+//   (dir -1: towards -x, left to right on screen). busy: the share of cross streets with traffic (the first always has some); lanes: each lane's z from the
+//   middle of the cross street; from: they come out of (and go back into) the side streets this far from the middle of the avenue;
+//   speed: a car's cruising speed (m/s), accel and brake (m/s2), space: how far they stop behind the car in front; gap: seconds
+//   between cars in one lane; ahead, behind: a cross street has traffic while it is this close ahead of him, or behind him (m).
+//   Drivers brake for men in the road, and for him once he has been in front of them for react seconds: nobody expects a gorilla.
+//   radius: his half width to a car. hit: a car that runs into him (faster than bowl.speed) does dmg (armour counts), shoves him
+//   shove m/s its way, keeps slow of his speed, and stops for wait s. bowl: a man it runs into loses dmg hp; a body in the road
+//   gets pushed out of the lane. honk: seconds between one car's honks. Landing on a car's roof stops it while he is up there
 export const STREET = {
   length: 1220, road: 7.5, car: { w: 1.9, l: 4.4, h: 1.45, gap: 1.1 }, pave: 4, block: 80, cross: 14,
   fork: { at: 1120, median: .6 }, shift: 100, map: { x: -40, ahead: 1700 },
   cars: [['car', .68, 4.4, 1.45], ['taxi', .22, 4.6, 1.5], ['van', .10, 5.2, 1.95]],
   pace: [5.4, 7.0], side: 5.2, roof: .8, step: .7, edge: .65, blocker: .28, stall: { speed: 1.5, time: 3.5 },
-  men: [3, 11], wake: 26, spill: 6, behind: 45, par: 200,
+  men: [3, 11], mid: .3, wake: 26, spill: 6, behind: 45, par: 200,
+  traffic: { dir: -1, busy: .85, lanes: [-1.7, 1.7], from: 24, speed: [7, 10], accel: 5, brake: 11, space: 1.6, gap: [2.6, 5.6], ahead: 75, behind: 30,
+    react: .45, radius: .6, hit: { dmg: 8, shove: 5.5, slow: .35, wait: 1.3 }, bowl: { dmg: 2, speed: 2.5 }, honk: 1.6 },
 };

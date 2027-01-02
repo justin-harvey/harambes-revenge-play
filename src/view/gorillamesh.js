@@ -1,6 +1,6 @@
 // Gorilla surface: CC-BY photoscan silverback albedo + sculpted snarling face/fangs/eyes + groomed shell fur.
 import * as THREE from 'three';
-import { BoneTexture, makeGeometries, patch, depthMaterial } from './rig.js?v=215ef1a';
+import { BoneTexture, makeGeometries, patch, depthMaterial } from './rig.js?v=da0d7ba';
 
 export async function loadGorillaTex(url = './assets/gorilla.webp') {
   const im = new Image();
