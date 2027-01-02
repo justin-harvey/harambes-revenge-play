@@ -3,8 +3,8 @@
 //   1. Lockpick: gather Bent Fence Wire + smash Supply Crate for Tension Wrench, pick 3 padlock pins at North Gate.
 //   2. Ramp: gather any 3 of 4 timbers (log1, log2, plank, pallet) and stack them at East Wall, climb out.
 //   3. Glass: grab Granite Boulder and hurl it at the fractured West Viewing Glass (or finish weakened glass with a punch/slam).
-import { Gorilla } from './gorilla.js?v=5cb7b3e';
-import { clamp, damp, lerp } from './math.js?v=5cb7b3e';
+import { Gorilla } from './gorilla.js?v=215ef1a';
+import { clamp, damp, lerp } from './math.js?v=215ef1a';
 
 const { sin, cos, abs, max, min, hypot, atan2 } = Math;
 const o3 = new Float32Array(3);

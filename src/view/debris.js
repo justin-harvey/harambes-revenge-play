@@ -1,6 +1,6 @@
 // 3D rigid-body dirt clods, mud chunks, and uprooted turf clumps with terrain-normal bouncing.
 import * as THREE from 'three';
-import { clamp, lerp, vrnd as rnd } from '../sim/math.js?v=5cb7b3e';
+import { clamp, lerp, vrnd as rnd } from '../sim/math.js?v=215ef1a';
 
 const { sin, cos, hypot, max, min, sqrt, exp, PI } = Math;
 

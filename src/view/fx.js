@@ -1,6 +1,6 @@
 // One Points cloud for dust, dirt, wet mud and leaves, plus 3D shockwave dust rings and bananas.
 import * as THREE from 'three';
-import { vrnd as rnd } from '../sim/math.js?v=5cb7b3e';
+import { vrnd as rnd } from '../sim/math.js?v=215ef1a';
 const N = 1600;
 const RING_SLOTS = 3;
 

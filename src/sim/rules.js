@@ -17,6 +17,10 @@ export const GAIT = {
           // not for tuning: how the skinned hips, withers, hump and head rise per unit of pelvis height, pelvis pitch, spine pitch and chest pitch,
           // measured from the rig and its skin weights (re-measure if the gorilla's mesh or joints change)
           rig: { py: [1, 1, 0, 1], pp: [.292, -.589, -.068, -1.201], sp: [.153, -.249, .145, -.860], cp: [.007, .079, .043, -.500] } },
+  // the shoulder blade, in model units in the chest's frame: how far the shoulder joint slides forward with the hand's reach (glide; reach is
+  // the hand's distance ahead of where it rests, over span), drops as it reaches (drop), comes round the ribs toward the middle (wrap), and
+  // rises when that hand carries his weight (shrug)
+  shoulder: { span: .45, glide: .07, drop: .03, wrap: .025, shrug: .035 },
 };
 export const GORILLA = {
   hp: 100, regen: .25,               // hp per second while fighting

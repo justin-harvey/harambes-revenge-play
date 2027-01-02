@@ -2,7 +2,7 @@
 // Shared by the dressed street world (src/view/street.js) and tools/viewer.html (?m=props).
 // All dimensions follow STREET in src/sim/rules.js.
 import * as THREE from 'three';
-import { STREET as S } from '../sim/rules.js?v=5cb7b3e';
+import { STREET as S } from '../sim/rules.js?v=215ef1a';
 
 const { PI, sin, cos, max, min } = Math;
 

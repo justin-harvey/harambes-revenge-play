@@ -1,11 +1,11 @@
 // The player. Trunk is forward kinematics, all four limbs are two-bone IK, so knuckles and feet really plant
 // while walking, and every attack is just a path for a fist.
-import { B, NB, PARENT } from './skeleton.js?v=5cb7b3e';
-import { clamp, lerp, damp, smooth, wrap, qeuler, qmul, qrot, qframe, qnlerp, skinMat } from './math.js?v=5cb7b3e';
-import { GORILLA, GAIT, MATCH, moveSpeed } from './rules.js?v=5cb7b3e';
+import { B, NB, PARENT } from './skeleton.js?v=215ef1a';
+import { clamp, lerp, damp, smooth, wrap, qeuler, qmul, qrot, qframe, qnlerp, skinMat } from './math.js?v=215ef1a';
+import { GORILLA, GAIT, MATCH, moveSpeed } from './rules.js?v=215ef1a';
 export const GS = 1.3;
 const { sin, cos, PI, abs, max, min, hypot, atan2 } = Math, TAU = PI * 2;
-const t4 = new Float32Array(4), u4 = new Float32Array(4), w4 = new Float32Array(4), v3 = new Float32Array(3), yq = new Float32Array(4);
+const t4 = new Float32Array(4), u4 = new Float32Array(4), w4 = new Float32Array(4), v3 = new Float32Array(3), t3 = new Float32Array(3), yq = new Float32Array(4);
 const ease = u => u * u * (3 - 2 * u), seg = (u, a, b) => clamp((u - a) / (b - a), 0, 1);
 const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 // piecewise path [[time, point], ...]
@@ -27,9 +27,9 @@ export class Gorilla {
     this.T = { px: 0, py: 0, pz: 0, pp: 0, pw: 0, pr: 0, sp: 0, sy: 0, cp: 0, cy: 0, cr: 0, np: 0, hp: 0, hy: 0, jaw: 0 }; this.cur = { ...this.T };
     const d = (a, b) => hypot(...[0, 1, 2].map(k => this.rest[a][k] - this.rest[b][k])); this.arm = [d(B.uarmL, B.farmL), d(B.farmL, B.handL)]; this.leg = [d(B.thighL, B.shinL), d(B.shinL, B.footL)];
     this.handHome = this.rest[B.handL].slice(); this.footHome = this.rest[B.footL].slice();
-    this.lim = [this.handHome.slice(), mir(this.handHome, -1), this.footHome.slice(), mir(this.footHome, -1)]; this.fol = [0, 0]; this.hpitch = [0, 0]; this.fpitch = [0, 0]; this.gait = null; this.reset();
+    this.lim = [this.handHome.slice(), mir(this.handHome, -1), this.footHome.slice(), mir(this.footHome, -1)]; this.fol = [0, 0]; this.hpitch = [0, 0]; this.fpitch = [0, 0]; this.shLoad = [0, 0]; this.gait = null; this.reset();
   }
-  reset() { this.hpitch = [0, 0]; this.fpitch = [0, 0]; this.gait = null; Object.assign(this, { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, phase: 0, hp: GORILLA.hp, stam: GORILLA.stamina, act: null, at: 0, side: 1, holding: null, speed: 0, air: false, hurt: 0, roarCd: 0, shakeCd: 0, dead: false, t: 0, load: 0, hitSet: new Set(), grip: 1, lookYaw: 0, running: false, tired: false, deadT: 0, aimed: 0, run: null, drag: 0 }); }
+  reset() { this.hpitch = [0, 0]; this.fpitch = [0, 0]; this.shLoad = [0, 0]; this.gait = null; Object.assign(this, { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, phase: 0, hp: GORILLA.hp, stam: GORILLA.stamina, act: null, at: 0, side: 1, holding: null, speed: 0, air: false, hurt: 0, roarCd: 0, shakeCd: 0, dead: false, t: 0, load: 0, hitSet: new Set(), grip: 1, lookYaw: 0, running: false, tired: false, deadT: 0, aimed: 0, run: null, drag: 0 }); }
   // a level can give him its own edges (bound(g), instead of the round arena), its own floor (floorAt(x, z), instead of flat ground at 0),
   // and a run: { pace, side, roof } (always forward down +z at pace, steering across at side: the street)
   bound = null; floorAt = null;
@@ -142,6 +142,12 @@ export class Gorilla {
       const cbi = B.chest * 4;
       w4[0] = -Q[cbi]; w4[1] = -Q[cbi+1]; w4[2] = -Q[cbi+2]; w4[3] = Q[cbi+3];
       qrot(v3, 0, w4, 0, this.lim[i][0] - P[A*3], this.lim[i][1] - P[A*3+1], this.lim[i][2] - P[A*3+2]);
+      // the shoulder blade (GAIT.shoulder): there is no bone for it, so the shoulder joint itself slides round the chest, forward and down as
+      // the hand reaches ahead, back and up as it passes behind, and up when the hand carries his weight. The shoulder's skin follows it.
+      { const Sh = GAIT.shoulder, r = this.rest[B.handL][2] - this.rest[B.uarmL][2], reach = clamp((v3[2] - r) / Sh.span, -1, 1), load = this.gait?.[i]?.on && !this.air ? 1 : 0;
+        const k = this.shLoad[i] = damp(this.shLoad[i], load, 10, dt), g = 1 - this.fol[i], dz = Sh.glide * reach * g, dy = (-Sh.drop * reach + Sh.shrug * k) * g, dx = -m * Sh.wrap * abs(reach) * g;   // not while a move has this arm (fol): the swing and the punch stay as they are
+        qrot(t3, 0, Q, B.chest*4, dx, dy, dz); P[A*3] += t3[0]; P[A*3+1] += t3[1]; P[A*3+2] += t3[2];
+        qrot(v3, 0, w4, 0, this.lim[i][0] - P[A*3], this.lim[i][1] - P[A*3+1], this.lim[i][2] - P[A*3+2]); }
       const ly = v3[1], up = smooth(-.10, .55, ly);
       const px = lerp(m * .80, m * .85, up), py = lerp(0, -.65, up), pz = lerp(-.60, .18, up);
       qrot(v3, 0, Q, cbi, px, py, pz);
