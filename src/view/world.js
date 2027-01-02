@@ -1,7 +1,7 @@
 // The clearing: a splat-mapped 3D displaced mud pit, instanced shockwave-reactive grass, and a wall of jungle.
 import * as THREE from 'three';
-import { vrnd as rnd, vpick as pick, clamp, smooth } from '../sim/math.js?v=da0d7ba';
-import { GroundField, GROUND_SPAN, WAVE_GLSL } from './ground.js?v=da0d7ba';
+import { vrnd as rnd, vpick as pick, clamp, smooth } from '../sim/math.js?v=b422ca1';
+import { GroundField, GROUND_SPAN, WAVE_GLSL } from './ground.js?v=b422ca1';
 const { sin, cos, PI, hypot, max, min, abs, sign } = Math;
 let seed = 7; const R = (a = 1, b) => { seed = (seed * 16807) % 2147483647; const r = seed / 2147483647; return b === undefined ? r * a : a + r * (b - a); };
 const tex = (u, srgb = true, rep = true) => new Promise((ok, no) => new THREE.TextureLoader().load(u, t => { if (srgb) t.colorSpace = THREE.SRGBColorSpace; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; ok(t); }, undefined, no));

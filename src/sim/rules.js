@@ -226,6 +226,10 @@ export const fightLevelOf = n => LEVELS[n] && !LEVELS[n].puzzle ? n : FIGHT_LEVE
 //   radius: his half width to a car. hit: a car that runs into him (faster than bowl.speed) does dmg (armour counts), shoves him
 //   shove m/s its way, keeps slow of his speed, and stops for wait s. bowl: a man it runs into loses dmg hp; a body in the road
 //   gets pushed out of the lane. honk: seconds between one car's honks. Landing on a car's roof stops it while he is up there
+// wreck: every car, parked or crossing, can be smashed. hp by kind; what each blow takes off it: punch, club (swinging a man),
+//   thrown (a flying man hitting it faster than speed m/s), stomp (landing on its roof), slam (a ground slam within slamR m, less
+//   further out), crash (a crossing car running into him). reach: how far outside a car's box a fist still lands. When it is
+//   wrecked its roof comes down to crush of its height (low enough to step onto), a crossing car stops for good, and he scores points
 export const STREET = {
   length: 1220, road: 7.5, car: { w: 1.9, l: 4.4, h: 1.45, gap: 1.1 }, pave: 4, block: 80, cross: 14,
   fork: { at: 1120, median: .6 }, shift: 100, map: { x: -40, ahead: 1700 },
@@ -234,4 +238,5 @@ export const STREET = {
   men: [3, 11], mid: .3, wake: 26, spill: 6, behind: 45, par: 200,
   traffic: { dir: -1, busy: .85, lanes: [-1.7, 1.7], from: 24, speed: [7, 10], accel: 5, brake: 11, space: 1.6, gap: [2.6, 5.6], ahead: 75, behind: 30,
     react: .45, radius: .6, hit: { dmg: 8, shove: 5.5, slow: .35, wait: 1.3 }, bowl: { dmg: 2, speed: 2.5 }, honk: 1.6 },
+  wreck: { hp: { car: 6, taxi: 6, van: 9 }, punch: 1.5, club: 2.5, thrown: 2, speed: 6, stomp: 3.5, slam: 2.5, slamR: 4.2, crash: 2, reach: .3, crush: .46, points: 250 },
 };

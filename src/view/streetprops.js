@@ -2,7 +2,7 @@
 // Shared by the dressed street world (src/view/street.js) and tools/viewer.html (?m=props).
 // All dimensions follow STREET in src/sim/rules.js.
 import * as THREE from 'three';
-import { STREET as S } from '../sim/rules.js?v=da0d7ba';
+import { STREET as S } from '../sim/rules.js?v=b422ca1';
 
 const { PI, sin, cos, max, min } = Math;
 
@@ -160,6 +160,7 @@ export function makeVehicleGeos(kind) {
   return {
     body: mergeColoredGeos(body),
     trim: mergeColoredGeos(trim),
+    pieces: { body, trim }, // the same boxes unmerged, for src/view/wrecks.js (cars that crumple and come apart)
     W, L, H,
   };
 }
@@ -227,9 +228,22 @@ export function buildParkedCars(capPerKind = 520) {
     }
   }
 
+  // a parked car that has been hit is drawn by src/view/wrecks.js from then on: take it out of the instanced rows
+  function hide(car) {
+    const info = byCar.get(car);
+    if (!info || info.gone) return;
+    info.gone = true;
+    const i = alarms.findIndex(a => a.car === car);
+    if (i >= 0) alarms.splice(i, 1);
+    const s = sets[info.kind] || sets.car;
+    obj.position.set(0, -50, 0); obj.rotation.set(0, 0, 0); obj.scale.set(0, 0, 0); obj.updateMatrix();
+    s.body.setMatrixAt(info.idx, obj.matrix); s.trim.setMatrixAt(info.idx, obj.matrix);
+    s.body.instanceMatrix.needsUpdate = s.trim.instanceMatrix.needsUpdate = true;
+  }
+
   function triggerAlarm(car) {
     const info = byCar.get(car);
-    if (!info) return;
+    if (!info || info.gone) return;
     const existing = alarms.find(a => a.car === car);
     if (existing) { existing.t = 1.6; return; }
     alarms.push({ car, info, t: 1.6 });
@@ -278,7 +292,7 @@ export function buildParkedCars(capPerKind = 520) {
     alarmMesh.instanceMatrix.needsUpdate = true;
   }
 
-  return { group, dress, alarm: triggerAlarm, update, clear: () => { alarms.length = 0; alarmMesh.count = 0; } };
+  return { group, dress, alarm: triggerAlarm, hide, update, clear: () => { alarms.length = 0; alarmMesh.count = 0; } };
 }
 
 // ---------- Lamp Post (GaT-prep portland-sights.js style, bendable 0..1) ----------

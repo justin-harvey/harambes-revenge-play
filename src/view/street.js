@@ -5,7 +5,7 @@
 // Same interface as world.js and glacier.js so main.js can swap between them.
 // Static street geometry lives in `group` at position.z = -M.street.off; moving items/pickups live in `root` (sim coordinates).
 import * as THREE from 'three';
-import { STREET as S } from '../sim/rules.js?v=da0d7ba';
+import { STREET as S } from '../sim/rules.js?v=b422ca1';
 import {
   buildParkedCars,
   buildKerbLamps,
@@ -19,7 +19,7 @@ import {
   createCoffeePickup,
   canvasSignTex,
   mergeColoredGeos,
-} from './streetprops.js?v=da0d7ba';
+} from './streetprops.js?v=b422ca1';
 
 const { sin, cos, PI, max, min, abs, hypot } = Math;
 let seed = 23;
@@ -706,6 +706,9 @@ export async function buildStreet(scene, q) {
     },
     alarm(car) {
       parked.alarm(car);
+    },
+    hideCar(car) {
+      parked.hide(car);
     },
     startle(gx, gz) {
       pigeons.startle(gx, gz + off, 24);

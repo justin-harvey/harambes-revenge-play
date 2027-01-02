@@ -2,12 +2,12 @@
 // not know about them, they never touch him or the men, and they live only in the view (vrnd, not the match's dice).
 // They walk, wait at the corners, and when he comes past (or roars, or slams) they run for it or cover their heads.
 // Drawn with a second copy of the men's mesh, posed with the men's own clips (src/sim/manpose.js) into its own bone texture.
-import { CrowdMesh, MAX } from './menmesh.js?v=da0d7ba';
-import { dress } from './dress.js?v=da0d7ba';
-import { CLIPS, makeAlign, fkQuats, solve } from '../sim/manpose.js?v=da0d7ba';
-import { NB, B } from '../sim/skeleton.js?v=da0d7ba';
-import { STREET as S } from '../sim/rules.js?v=da0d7ba';
-import { vrnd as rnd, damp, wrap } from '../sim/math.js?v=da0d7ba';
+import { CrowdMesh, MAX } from './menmesh.js?v=b422ca1';
+import { dress } from './dress.js?v=b422ca1';
+import { CLIPS, makeAlign, fkQuats, solve } from '../sim/manpose.js?v=b422ca1';
+import { NB, B } from '../sim/skeleton.js?v=b422ca1';
+import { STREET as S } from '../sim/rules.js?v=b422ca1';
+import { vrnd as rnd, damp, wrap } from '../sim/math.js?v=b422ca1';
 const { abs, sign, min, max, round, PI } = Math;
 // how many, and the stretch of pavement they fill, from behind him to well ahead (street metres)
 const N = Math.min(72, MAX), BACK = 22, AHEAD = [70, 140];

@@ -1,5 +1,5 @@
 // What each man wears. Purely cosmetic: art may change anything here without touching the fight.
-import { vrnd as rnd, vpick as pick } from '../sim/math.js?v=da0d7ba';
+import { vrnd as rnd, vpick as pick } from '../sim/math.js?v=b422ca1';
 export const ROLE_CODE = { captain: 1, brawler: 2, flanker: 3, climber: 4, heckler: 5, coward: 6 };
 const ROLE_SHIRTS = {
   captain: [[.62,.05,.05],[.48,.04,.07],[.68,.08,.04]],
