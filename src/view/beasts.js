@@ -2,8 +2,8 @@
 // animalmesh.js). The sim poses every bone (src/sim/beast.js W: rest pose to world, the same as computeBoneMatrices), so this only
 // copies the matrices in. Also the brachiosaurus's shadow where its head is about to come down, and a dust puff under big feet.
 import * as THREE from 'three';
-import { NativeAnimalMesh } from './animalmesh.js?v=98da37d';
-import { PIT } from '../sim/rules.js?v=98da37d';
+import { NativeAnimalMesh } from './animalmesh.js?v=db918de';
+import { PIT } from '../sim/rules.js?v=db918de';
 const { min, max } = Math;
 
 export function buildBeasts(pack) {

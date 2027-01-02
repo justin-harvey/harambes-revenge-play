@@ -3,11 +3,12 @@
 //   the T. rex stalks, charges, and snaps (and is open for a moment after a snap), the triceratops paws the ground and rams in a
 //   straight line (the wall stops it, and it is dazed), the stegosaurus backs its tail towards him and swings it, and the
 //   brachiosaurus stands outside the pit and puts its head down where he is standing.
-// A beaten beast walks off, sits down and sulks. Nothing breaks and there is no blood.
-import { Beast } from './beast.js?v=98da37d';
-import { PIT, MOVES, damageToGorilla } from './rules.js?v=98da37d';
-import { clamp, lerp, damp, wrap, rnd, pick } from './math.js?v=98da37d';
-import { SULK, PIT_LINES } from './names.js?v=98da37d';
+// Every blow knocks a beast about (it slides and rocks away from it). A beaten beast falls over on its side, lies there with its
+// legs in the air for a moment, then gets up, walks off, sits down and sulks. Nothing breaks and there is no blood.
+import { Beast } from './beast.js?v=db918de';
+import { PIT, MOVES, damageToGorilla } from './rules.js?v=db918de';
+import { clamp, lerp, damp, wrap, rnd, pick } from './math.js?v=db918de';
+import { SULK, PIT_LINES } from './names.js?v=db918de';
 const { sin, cos, atan2, hypot, max, min, abs, sign, PI } = Math, OFFSTAGE = 200, o2 = new Float32Array(2);
 const ease = u => u * u * (3 - 2 * u), ATTACK = new Set(['wind', 'strike', 'charge', 'aim', 'ram', 'tossWind', 'toss', 'swing']);
 
@@ -18,7 +19,7 @@ export class Pit {
     for (const m of c.men) { m.state = 'ko'; m.hidden = true; m.x = m.cx = OFFSTAGE; m.z = m.cz = 0; } c.left = 0;   // upstairs
     this.beasts = PIT.beasts.map(([k, x, z, yaw], i) => { const a = this.byName[k]; if (!a) throw new Error('no ' + k + ' in the dinosaur pack given to the match');
       const b = this.pool[i] && this.pool[i].kind === k ? this.pool[i] : (this.pool[i] = new Beast(a, i)); this.measure(b); const K = b.K, j = k === 'brachiosaurus' ? 0 : .6;
-      b.reset(x + rnd(-j, j), z + rnd(-j, j), yaw); Object.assign(b, { hp: K.hp ?? 1, st: 'exhibit', T: 0, cd: rnd(.4, 1.4), wakeT: rnd(...PIT.wake), hit: false, open: false, dir: 1, armsT: 0, tx: 0, tz: 0, sx: 0, sz: 0, line: '' });
+      b.reset(x + rnd(-j, j), z + rnd(-j, j), yaw); Object.assign(b, { hp: K.hp ?? 1, st: 'exhibit', T: 0, cd: rnd(.4, 1.4), wakeT: rnd(...PIT.wake), hit: false, open: false, dir: 1, armsT: 0, tx: 0, tz: 0, sx: 0, sz: 0, line: '', down: 0, fv: 0, landed: false });
       if (k === 'brachiosaurus') { b.st = 'wait'; b.T = rnd(...K.every); } return b; });
     this.fighters = this.beasts.filter(b => b.kind !== 'brachiosaurus'); this.neck = this.beasts.find(b => b.kind === 'brachiosaurus') || null;
     this.lift = { st: 'idle', T: 0, blockT: 0 }; this.knocked = false; this.left = this.fighters.length; this.cleared = false; }
@@ -32,13 +33,15 @@ export class Pit {
     this.geo[b.kind] = b.geo = G; }
 
   step(M, dt) { const g = M.g, play = M.mode === 'play'; this.busy = 0; for (const b of this.fighters) if (ATTACK.has(b.st)) this.busy++;
-    for (const b of this.fighters) { this.think(M, b, dt, play); this.bound(b); }
+    for (const b of this.fighters) { this.think(M, b, dt, play); this.slide(b, dt); this.bound(b); }
     this.apart(); for (const b of this.fighters) b.animate(dt);
     if (this.neck) { this.crane(M, this.neck, dt, play); this.neck.animate(dt); }
     for (const b of this.fighters) this.attack(M, b);
     // he cannot walk through them (but he can walk under a T. rex)
     for (const b of this.beasts) { if (b.kind === 'brachiosaurus' && b.st !== 'stay') continue; const d = b.shove(g.x, g.z, g.y + 1.8, .55, o2); if (d < 0) { g.x -= o2[0] * d; g.z -= o2[1] * d; const into = g.vx * o2[0] + g.vz * o2[1]; if (into < 0) { g.vx -= o2[0] * into; g.vz -= o2[1] * into; } } }
     this.wall(g); if (!g.air) this.knocked = false; if (play) this.atLift(M, dt); }
+  // knocked back by a blow: it slides until it stops
+  slide(b, dt) { if (!b.kx && !b.kz) return; b.x += b.kx * dt; b.z += b.kz * dt; const k = Math.exp(-PIT.recoil.fade * dt); b.kx *= k; b.kz *= k; if (abs(b.kx) + abs(b.kz) < 1e-3) b.kx = b.kz = 0; }
   bound(b) { const lim = PIT.arena - PIT.margin, fx = sin(b.yaw), fz = cos(b.yaw);
     for (const e of [b.front, b.rear]) { const px = b.x + fx * e, pz = b.z + fz * e, r = hypot(px, pz); if (r > lim) { b.x -= px / r * (r - lim); b.z -= pz / r * (r - lim); b.wallHit = true; } } }
   wall(g) { const r = hypot(g.x, g.z), lim = PIT.arena - .7; if (r > lim) { g.x *= lim / r; g.z *= lim / r; } }
@@ -56,6 +59,7 @@ export class Pit {
 
   think(M, b, dt, play) { const g = M.g, K = b.K, dx = g.x - b.x, dz = g.z - b.z, d = hypot(dx, dz), at = atan2(dx, dz), rel = wrap(at - b.yaw), fy = sin(b.yaw), fz = cos(b.yaw), ahead = dx * fy + dz * fz, lat = dx * fz - dz * fy;
     b.T -= dt; b.open = false; b.armsT = max(0, b.armsT - dt); b.arms = damp(b.arms, 0, 3, dt); b.head = damp(b.head, clamp(rel, -.9, .9) * (b.st === 'sulk' ? 0 : 1), 4, dt); b.wallHit = false;
+    if (b.st === 'sulk' && (b.down > 0 || b.fall > 0)) { this.floor(M, b, dt); return; }
     if (b.st === 'sulk') { if (b.T > 0 && hypot(b.sx - b.x, b.sz - b.z) < 1.5) b.T = 0; b.T > 0 ? this.go(b, atan2(b.sx - b.x, b.sz - b.z), K.walk, K.turn, dt) : this.go(b, b.yaw, 0, 0, dt); b.sit = damp(b.sit, b.T > 0 ? 0 : 1, 2, dt); this.pose(b, dt, .35, 0, 0, 3); b.tail = damp(b.tail, 0, 2, dt); b.head = damp(b.head, 0, 2, dt); return; }
     if (!play || g.dead) { if (b.st !== 'exhibit') this.set(b, 'idle', 0); this.go(b, b.yaw, 0, 0, dt); this.pose(b, dt, 0, 0, 0, 3); b.tail = damp(b.tail, 0, 3, dt); return; }
     if (b.st === 'exhibit') { if ((b.wakeT -= dt) > 0) { this.go(b, b.yaw, 0, 0, dt); return; } this.set(b, 'hunt', 0); M.emit('beastWake', { beast: b, line: b.i === 0 ? pick(PIT_LINES.wake) : '' }); }
@@ -66,6 +70,13 @@ export class Pit {
     else if (b.kind === 'triceratops') this.tri(M, b, dt, d, at, rel);
     else this.steg(M, b, dt, d, at, rel); }
 
+  // beaten: it tips over on its side, bounces, lies there, then gets back up (the walk to its corner waits for it)
+  floor(M, b, dt) { const D = PIT.down; b.T += dt; this.go(b, b.yaw, 0, 0, dt, b.K.accel * 3); b.sit = damp(b.sit, 0, 4, dt); b.head = damp(b.head, 0, 3, dt); b.tail = damp(b.tail, 0, 3, dt); b.arms = 0;
+    if (b.down > 0) { this.pose(b, dt, .45, .6, 0, 4);   // mouth open, head on the floor
+      if (b.fall < 1 || b.fv) { b.fv += D.acc * dt; b.fall += b.fv * dt;
+        if (b.fall >= 1) { b.fall = 1; if (!b.landed) { b.landed = true; const c = b.bone.chest * 3; M.emit('beastDown', { beast: b, x: b.J[c], z: b.J[c + 2], line: pick(PIT_LINES.down) }); } b.fv = b.fv > .6 ? -b.fv * D.bounce : 0; } }
+      else b.down -= dt; }
+    else { b.fall = max(0, b.fall - dt / D.up); b.fv = 0; this.pose(b, dt, .2, 0, 0, 4); } }
   rex(M, b, dt, d, rel, ahead, lat) { const K = b.K, G = b.geo, at = b.yaw + rel, engage = abs(lat) < 1.7 && abs(ahead - G.snap) < 1.5;
     switch (b.st) {
       case 'hunt': case 'idle':
@@ -153,9 +164,17 @@ export class Pit {
       if (b.kind === 'trex') { if (b.st !== 'strike' && b.st !== 'roarBack') { this.set(b, 'roarBack', 1.2); M.emit('roarBack', { beast: b, line: pick(PIT_LINES.roarBack) }); } continue; }
       if (b.st === 'ram' || b.st === 'dazed') continue; this.set(b, 'startle', PIT.startle); M.emit('startled', { beast: b }); }
     const n = this.neck; if (n && (n.st === 'look' || n.st === 'dip' || n.st === 'walk')) { this.set(n, 'rise', n.K.rise); M.emit('neck', { beast: n, phase: 'shooed', line: pick(PIT_LINES.curious) }); } }
-  hurt(M, b, dmg, how, x, y, z) { if (b.st === 'sulk') return; if (b.st === 'exhibit') this.set(b, 'hunt', 0); b.hp -= dmg; b.hitT = .25; M.emit('beastHit', { beast: b, d: dmg, how, x, y, z, open: b.open }); if (b.hp <= 0) this.beat(M, b, how); }
+  hurt(M, b, dmg, how, x, y, z) { if (b.st === 'sulk') return; if (b.st === 'exhibit') this.set(b, 'hunt', 0); this.recoil(M, b, dmg, how, x, z); b.hp -= dmg; b.hitT = .25; M.emit('beastHit', { beast: b, d: dmg, how, x, y, z, open: b.open }); if (b.hp <= 0) this.beat(M, b, how); }
+  // the way a blow pushes: from him through where it landed (a slam or a ram: from where it landed through the beast's middle)
+  recoil(M, b, dmg, how, x, z) { const g = M.g, mx = b.x + sin(b.yaw) * b.mid, mz = b.z + cos(b.yaw) * b.mid, from = how === 'slam' || how === 'ram';
+    let ux = from ? mx - x : x - g.x, uz = from ? mz - z : z - g.z, l = hypot(ux, uz); if (l < .05) { ux = mx - g.x; uz = mz - g.z; l = hypot(ux, uz); } if (l < 1e-4) { ux = -sin(b.yaw); uz = -cos(b.yaw); l = 1; }
+    b.lux = ux / l; b.luz = uz / l; b.knock(b.lux, b.luz, dmg); }
   beat(M, b, how) { const s = M.stats, D = M.L.door, g = M.g; b.hp = 0; this.set(b, 'sulk', PIT.sulk.walk); this.left--;
     const [x, z] = PIT.sulk.spots[b.i % PIT.sulk.spots.length], k = D.z >= 0 ? 1 : -1; b.sx = x; b.sz = z * k;   // its own corner, at the far end from the lift
+    // it falls over the way the last blow pushed it (the top goes that way), unless the wall is there
+    { const fy = sin(b.yaw), fz = cos(b.yaw), lat = (b.lux ?? 0) * fz - (b.luz ?? 0) * fy, h = b.a.joints[b.bone.hips][1]; b.fallS = lat >= 0 ? -1 : 1;
+      if (hypot(b.x - b.fallS * fz * h, b.z + b.fallS * fy * h) > PIT.arena - 1.5) b.fallS = -b.fallS; }
+    b.down = rnd(...PIT.down.lie); b.fall = .02; b.fv = .6; b.landed = false;
     if (M.mode === 'play') { s.kos++; s.beasts = (s.beasts || 0) + 1; s.how[b.kind] = (s.how[b.kind] || 0) + 1; s.score += PIT.points[b.kind] || 0; }
     M.emit('sulk', { beast: b, how, line: pick(SULK[b.kind] || ['sat down']), left: this.left });
     if (PIT.banana && M.mode === 'play') { const r = hypot(b.x, b.z), k = r > PIT.arena - 3 ? (PIT.arena - 3) / r : 1, bn = { id: ++M.bananaId, x: b.x * k, z: b.z * k, t: 0 }; M.bananas.push(bn); M.emit('banana', bn); }

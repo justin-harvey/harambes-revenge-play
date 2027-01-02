@@ -3,7 +3,7 @@
 // with strip lights, and the hole in the floor above where he came through. Same interface as world.js and glacier.js.
 // Stand-in art, all built in code: the art team can replace any of it (src/view/to-do.md, "The museum basement").
 import * as THREE from 'three';
-import { LEVELS, PIT } from '../sim/rules.js?v=98da37d';
+import { LEVELS, PIT } from '../sim/rules.js?v=db918de';
 const { sin, cos, PI, hypot, max, min, floor } = Math;
 let seed = 23; const R = (a = 1, b) => { seed = (seed * 16807) % 2147483647; const r = seed / 2147483647; return b === undefined ? r * a : a + r * (b - a); };
 const DOOR = LEVELS[4].door, WALL = PIT.arena + .2, WALL_H = 3.2, CEIL = 15;

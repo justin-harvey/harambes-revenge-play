@@ -297,6 +297,13 @@ export const PIT = {
       back: 1.1, keep: 9, side: 1.9, wind: .45, swing: .45, arc: 2.3, cd: 1.5 },
     brachiosaurus: { walk: 4.5, turn: .8, accel: 2, every: [6, 10], give: 12, out: 3.2, look: 1.5, dip: .4, stay: 2.2, rise: 1.3, bonk: 2.1, dmg: 9, knock: 6, up: 3 },
   },
+  // recoil: every blow knocks a beast about. push: it slides away (m/s per point of damage, over its mass), fade: how fast the
+  //   slide stops; spin: its body rocks away from the blow (rad/s per point, over its mass) on a spring of stiffness k and damping c,
+  //   up to most, and no blow counts for more than cap points; head: its head is thrown back this much of the rock. mass: per kind (the T. rex is heaviest)
+  // down: a beaten beast falls over on its side before it sulks. It tips with acc (per s^2, of the whole fall), bounces by bounce,
+  //   lies there for lie (s) with its legs out, then takes up (s) to get back up and walk off to its corner
+  recoil: { push: .6, fade: 5, spin: 1.6, k: 110, c: 11, most: 4, cap: 6, head: 1.4, mass: { trex: 1.6, triceratops: 1.1, stegosaurus: 1, brachiosaurus: 1.5 } },
+  down: { acc: 7, roll: 1.45, bounce: .3, lie: [2.6, 3.6], up: 1.1, lift: 1.05, twitch: .1 },
   startle: 1.3, sulk: { walk: 15, spots: [[0, -12], [-13, -6], [13, -6], [-8, -17], [8, -17]] }, tell: .75, busy: 2,
   pose: { step: .2, stance: .6, swing: [.42, .26], lift: 1, bob: .03, crouch: .04, sit: .3, sway: .12, snap: { lean: .4, at: 1.3 },
     neck: { bend: [1, .6, .3, .1], head: -.3, lean: .08, at: 1.2 } },

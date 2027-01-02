@@ -1,4 +1,4 @@
-import { GORILLA } from '../src/sim/rules.js?v=98da37d';
+import { GORILLA } from '../src/sim/rules.js?v=db918de';
 // Stand-ins for players, used to measure balance. They only use what a person has: look, move, six buttons, human delays.
 const { hypot, atan2, sin, cos, PI } = Math, wrap = a => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; };
 // skill: seconds between decisions, how well it reads the crowd, camera speed (rad/s), aim error (rad)
@@ -30,7 +30,8 @@ const STUCK = new WeakMap();
 function pit(M, g, I, B, rand, look) { const P = M.pit, D = M.L.door, L = P.lift, smart = rand() < B.smart, dd = hypot(D.x - g.x, D.z - g.z), da = atan2(D.x - g.x, D.z - g.z), o = new Float32Array(2);
   const bs = P.fighters.filter(b => b.st !== 'sulk').map(b => { const dx = g.x - b.x, dz = g.z - b.z, fy = sin(b.yaw), fz = cos(b.yaw); return { b, gap: b.shove(g.x, g.z, 2.6, .55, o), d: hypot(dx, dz), ahead: dx * fy + dz * fz, lat: dx * fz - dz * fy, a: atan2(b.x - g.x, b.z - g.z) }; }).sort((x, y) => x.gap - y.gap);
   // stuck against something (a sitting beast): walk round it for a moment, as a player would
-  const S = STUCK.get(M) || { t: 0, off: 0, dir: 1 }; STUCK.set(M, S); S.t = g.speed < .6 && (I.mx || I.mz) ? S.t + B.every : 0;
+  const S = STUCK.get(M) || { t: 0, off: 0, dir: 1 }; STUCK.set(M, S); const real = S.lt == null ? 9 : hypot(g.x - S.px, g.z - S.pz) / Math.max(1e-3, M.t - S.lt); S.px = g.x; S.pz = g.z; S.lt = M.t;   /* how fast he really went (walking into a body still has speed) */
+  S.t = real < .6 && (I.mx || I.mz) ? S.t + B.every : 0;
   if (S.t > 1) { const w = P.fighters.map(b => ({ b, d: b.shove(g.x, g.z, 2.6, .55, o) })).sort((a, b) => a.d - b.d)[0]?.b, wa = w ? atan2(w.x - g.x, w.z - g.z) : da; S.dir = wrap(wa - da) > 0 ? -1 : 1; S.off = 2.5; S.t = 0; }   // round the side away from it
   S.off = Math.max(0, S.off - B.every);
   const move = (a, run) => { if (S.off > 0) a += S.dir * PI / 2; I.mx = sin(a); I.mz = cos(a); I.run = run && g.stam > 20; };

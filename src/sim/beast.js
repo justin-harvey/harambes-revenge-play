@@ -1,14 +1,15 @@
 // One big animal with its own skeleton (the art team's native packs, assets/dinos.json, docs/HANDOFF-DINOS.md): a body that
-// walks on legs whose feet really plant, a neck and head that aim, a jaw, and a tail. No ragdoll: a beaten beast sits down.
+// walks on legs whose feet really plant, a neck and head that aim, a jaw, and a tail. No ragdoll: a blow rocks it on a spring
+// (knock), and a beaten beast falls over on its side (fall, fallS), lies there with its legs out, gets up and sits down.
 //   const b = new Beast(animal, i)   animal: one entry of a native pack (bones, parents, joints, min, max, meta)
 //   the pit moves it (x, z, yaw, v) and sets what the pose wants (head, jaw, tail, lean, sit); b.animate(dt) steps the feet,
 //   solves the legs and fills W: one 3x4 row-major matrix per bone, rest pose to world, the same as animalmesh.js computeBoneMatrices,
 //   so the view copies W straight into its bone texture. J holds each joint in the world, P the tips (snout, jaw, tail, feet).
 // Frame: +y up, +z forward at yaw 0 (forward is (sin yaw, cos yaw), as for the gorilla), rotations are YXZ Euler about each rest joint.
-import { clamp, lerp, damp, wrap } from './math.js?v=98da37d';
-import { PIT } from './rules.js?v=98da37d';
+import { clamp, lerp, damp, wrap } from './math.js?v=db918de';
+import { PIT } from './rules.js?v=db918de';
 const { sin, cos, atan2, hypot, acos, asin, max, min, PI, abs } = Math;
-const PO = PIT.pose;
+const PO = PIT.pose, RC = PIT.recoil, DN = PIT.down;
 
 // 3x4 row-major affine matrices: [r00 r01 r02 tx, r10 r11 r12 ty, r20 r21 r22 tz]
 function rotYXZ(o, i, x, y, z) { const a = cos(x), b = sin(x), c = cos(y), d = sin(y), e = cos(z), f = sin(z), ce = c*e, cf = c*f, de = d*e, df = d*f;
@@ -46,12 +47,18 @@ export class Beast {
     this.caps = []; const par = A.parents, tipOf = b => this.tips.findIndex(t => t[0] === b);
     for (let k = 0; k < n; k++) { const q = par[k]; if (q < 0 || /^lid/.test(B[k])) continue; this.caps.push([q, k, this.body * thick(B[q]), B[q] === 'head' || /^neck/.test(B[q]) ? 'head' : /^tail/.test(B[q]) ? 'tail' : 'body']); }
     this.caps.push([this.bone.head, n, this.body * thick('head'), 'head'], [tl, n + 2, this.body * thick(B[tl]), 'tail']);
+    // the trunk (no legs): what it lies on when it has fallen over
+    this.trunk = this.caps.filter(([a]) => /^(hips|spine|chest|neck|head|tail)/.test(B[a] ?? ''));
     for (const L of this.legs) this.caps.push([L.p, n + tipOf(L.p), this.body * thick('paw'), 'body']);
     this.stride = A.meta?.walk?.stride || 2; this.liftH = (A.meta?.walk?.lift || .3) * PO.lift;
     this.reset(0, 0, 0);
   }
-  reset(x, z, yaw) { Object.assign(this, { run: 0, half: 0, x, z, yaw, v: 0, vx: 0, vz: 0, y: 0, pitch: 0, roll: 0, t: 0, head: 0, nod: 0, jaw: 0, tail: 0, tailUp: 0, lean: 0, sit: 0, arms: 0, dip: 0, hitT: 0, steps: 0, bob: 0 });
+  reset(x, z, yaw) { Object.assign(this, { run: 0, half: 0, x, z, yaw, v: 0, vx: 0, vz: 0, y: 0, pitch: 0, roll: 0, t: 0, head: 0, nod: 0, jaw: 0, tail: 0, tailUp: 0, lean: 0, sit: 0, arms: 0, dip: 0, hitT: 0, steps: 0, bob: 0, jp: 0, jpv: 0, jr: 0, jrv: 0, kx: 0, kz: 0, fall: 0, fallS: 1 });
     this.R.fill(0); this.place(); for (const L of this.legs) { this.home(L, 0, v3); L.px = v3[0]; L.pz = v3[2]; L.sw = false; L.lift = 0; } this.fk(); }
+  // a blow: ux, uz the way it pushes (unit), dmg how hard. The beast slides that way and its body rocks away from it, on a spring
+  knock(ux, uz, dmg) { const s = min(dmg, RC.cap) / (RC.mass[this.kind] || 1), fy = sin(this.yaw), fz = cos(this.yaw), fwd = ux * fy + uz * fz, lat = ux * fz - uz * fy;
+    this.kx += ux * RC.push * s; this.kz += uz * RC.push * s;
+    this.jpv = clamp(this.jpv + fwd * RC.spin * s, -RC.most, RC.most); this.jrv = clamp(this.jrv - lat * RC.spin * s, -RC.most, RC.most); }
   // where a foot wants to be: under its hip, a little ahead of where the body is going
   home(L, lead, o) { const c = cos(this.yaw), s = sin(this.yaw); o[0] = this.x + L.ex * c + L.ez * s + this.vx * lead; o[1] = 0; o[2] = this.z - L.ex * s + L.ez * c + this.vz * lead; return o; }
   place() { const M = this.M0; rotYXZ(M, 0, this.pitch, this.yaw, this.roll); M[3] = this.x; M[7] = this.y; M[11] = this.z; }
@@ -74,17 +81,28 @@ export class Beast {
     const ru = wrap(p1 - L.p1), c2 = wrap(p2 - L.p2), side = clamp(asin(clamp((lx - L.ex) / max(.5, U[1] - ly + L.py + L.oy), -1, 1)), -.35, .35);
     R[L.u*3] = ru; R[L.u*3+2] = side; R[L.l*3] = c2 - ru; R[L.e*3] = -c2 + (L.f >= 0 ? 0 : L.lift * .6); if (L.f >= 0) R[L.p*3] = -L.lift * .8; }
   // the pose the pit asked for, then the feet, the legs and the world matrices
-  animate(dt) { this.t += dt; this.hitT = max(0, this.hitT - dt); const R = this.R;
-    this.gait(dt); this.y = -(this.bob * PO.bob + this.run * PO.crouch) * this.stride * (1 - this.sit) - this.sit * PO.sit * this.a.joints[this.bone.hips][1]; this.pitch = this.lean - this.sit * .12; this.place();
-    R.fill(0); for (const L of this.legs) this.leg(L);
-    const nn = this.necks.length + 1, flinch = this.hitT > 0 ? sin(this.hitT * 40) * .06 : 0;
-    for (let j = 0; j < nn; j++) { const k = j < nn - 1 ? this.necks[j] : this.bone.head; R[k*3] = this.nod / nn + flinch; R[k*3+1] = this.head / nn; }
+  animate(dt) { this.t += dt; this.hitT = max(0, this.hitT - dt); const R = this.R, f = clamp(this.fall, 0, 1.2), hipY = this.a.joints[this.bone.hips][1];
+    // the rock from blows, on a spring
+    this.jpv += (-RC.k * this.jp - RC.c * this.jpv) * dt; this.jp += this.jpv * dt; this.jrv += (-RC.k * this.jr - RC.c * this.jrv) * dt; this.jr += this.jrv * dt;
+    if (f > 0) { for (const L of this.legs) { this.home(L, 0, v3); L.px = v3[0]; L.pz = v3[2]; L.sw = false; L.lift = 0; } this.steps = 0; this.bob = 0; this.run = 0; } else this.gait(dt);
+    const stand = -(this.bob * PO.bob + this.run * PO.crouch) * this.stride * (1 - this.sit) - this.sit * PO.sit * hipY, roll = this.fallS * f * DN.roll;
+    this.y = stand * (1 - min(1, f)) + sin(abs(roll)) * this.body * DN.lift; this.pitch = this.lean - this.sit * .12 + this.jp * (1 - min(1, f)); this.roll = this.jr + roll; this.place();
+    R.fill(0); if (f < 1) for (const L of this.legs) this.leg(L);
+    // fallen over: the legs go stiff and stick out, with the odd twitch
+    if (f > 0) { const k = 1 - min(1, f); for (const L of this.legs) { for (const b of [L.u, L.l, L.f, L.p]) if (b >= 0) { R[b*3] *= k; R[b*3+1] *= k; R[b*3+2] *= k; }
+      R[L.l*3] += DN.twitch * min(1, f) * sin(this.t * 31 + L.u) * max(0, sin(this.t * 1.9 + L.u * 2.3)) ** 8; } }
+    const nn = this.necks.length + 1, flinch = this.hitT > 0 ? sin(this.hitT * 40) * .06 : 0, throwN = this.jp * RC.head / nn, throwY = -this.jr * RC.head / nn;
+    for (let j = 0; j < nn; j++) { const k = j < nn - 1 ? this.necks[j] : this.bone.head; R[k*3] = this.nod / nn + flinch + throwN; R[k*3+1] = this.head / nn + throwY; }
     if (this.dip) { const N = PO.neck; this.necks.forEach((k, j) => R[k*3] += this.dip * (N.bend[j] ?? 0)); R[this.bone.head*3] += this.dip * N.head; }
     if (this.bone.jaw >= 0) R[this.bone.jaw*3] = -this.jaw * (this.a.meta?.jaw || .6);
-    const nt = this.tails.length, sway = PO.sway * (1 - this.sit) * (.4 + min(1, hypot(this.vx, this.vz) / 3));
-    this.tails.forEach((k, j) => { R[k*3+1] = this.tail / nt + sway * sin(this.t * 2.1 - j * .7) * (j + 1) / nt; R[k*3] = this.tailUp / nt + this.sit * .12; });
+    const nt = this.tails.length, sway = PO.sway * (1 - this.sit) * (1 - min(1, f)) * (.4 + min(1, hypot(this.vx, this.vz) / 3));
+    this.tails.forEach((k, j) => { R[k*3+1] = this.tail / nt + sway * sin(this.t * 2.1 - j * .7) * (j + 1) / nt + this.jr * (j + 1) / nt; R[k*3] = this.tailUp / nt + this.sit * .12; });
     for (const k of this.armBones) R[k*3] = this.arms * sin(this.t * 18 + k) * .5 + .15 * sin(this.t * 1.3);
-    this.fk(); }
+    this.fk();
+    // lying down: it rests on its trunk, whatever the shape of the animal
+    if (f > 0) { let lo = 1e9; const P = this.J, T = this.P, nb = this.nb;
+      for (const [a, b, r] of this.trunk) { const ay = a < nb ? P[a*3+1] : T[(a-nb)*3+1], by = b < nb ? P[b*3+1] : T[(b-nb)*3+1]; lo = min(lo, min(ay, by) - r); }
+      this.y -= lo * min(1, f) ** 2; this.place(); this.fk(); } }
   fk() { const A = this.a, n = this.nb, par = A.parents, J0 = A.joints, W = this.W, J = this.J, R = this.R, M0 = this.M0;
     for (let k = 0; k < n; k++) { const j = J0[k], q = par[k]; rotYXZ(L12, 0, R[k*3], R[k*3+1], R[k*3+2]);
       L12[3] = j[0] - (L12[0]*j[0] + L12[1]*j[1] + L12[2]*j[2]); L12[7] = j[1] - (L12[4]*j[0] + L12[5]*j[1] + L12[6]*j[2]); L12[11] = j[2] - (L12[8]*j[0] + L12[9]*j[1] + L12[10]*j[2]);

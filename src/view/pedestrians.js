@@ -4,12 +4,12 @@
 // close (or roars, or slams). Drawn with a second copy of the men's mesh in civilian NYC street wear, plus one shared InstancedMesh
 // for glowing smartphones.
 import * as THREE from 'three';
-import { CrowdMesh, MAX } from './menmesh.js?v=98da37d';
-import { dressPedestrians } from './dress.js?v=98da37d';
-import { CLIPS, makeAlign, fkQuats, solve } from '../sim/manpose.js?v=98da37d';
-import { NB, B } from '../sim/skeleton.js?v=98da37d';
-import { STREET as S } from '../sim/rules.js?v=98da37d';
-import { vrnd as rnd, damp, wrap } from '../sim/math.js?v=98da37d';
+import { CrowdMesh, MAX } from './menmesh.js?v=db918de';
+import { dressPedestrians } from './dress.js?v=db918de';
+import { CLIPS, makeAlign, fkQuats, solve } from '../sim/manpose.js?v=db918de';
+import { NB, B } from '../sim/skeleton.js?v=db918de';
+import { STREET as S } from '../sim/rules.js?v=db918de';
+import { vrnd as rnd, damp, wrap } from '../sim/math.js?v=db918de';
 const { abs, sign, sin, min, max, round, atan2, PI } = Math;
 // how many, and the stretch of pavement they fill, from behind him to well ahead (street metres)
 const N = Math.min(72, MAX), BACK = 22, AHEAD = [70, 140];

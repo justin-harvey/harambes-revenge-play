@@ -1,7 +1,7 @@
 // Position-based ragdolls (Jakobsen-style Verlet). 13 particles per man, all men in flat typed arrays.
 // Unconditionally stable, cheap enough for the whole crowd, and "grab him by the ankle" is just pinning a particle.
-import { B } from './skeleton.js?v=98da37d';
-import { qframe, qrot, clamp, random } from './math.js?v=98da37d';
+import { B } from './skeleton.js?v=db918de';
+import { qframe, qrot, clamp, random } from './math.js?v=db918de';
 export const NP = 13; // hipL hipR shL shR head elL elR wrL wrR knL knR anL anR
 export const P = { hipL: 0, hipR: 1, shL: 2, shR: 3, head: 4, elL: 5, elR: 6, wrL: 7, wrR: 8, knL: 9, knR: 10, anL: 11, anR: 12 };
 const JOINT = [B.thighL, B.thighR, B.uarmL, B.uarmR, B.head, B.farmL, B.farmR, B.handL, B.handR, B.shinL, B.shinR, B.footL, B.footR];

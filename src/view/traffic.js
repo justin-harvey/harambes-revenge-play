@@ -3,8 +3,8 @@
 // The view only reads M.street.traffic: spinning wheels, glowing headlights & road-glow cones, red brake lights,
 // nose dip when braking, jolt on impact, and amber hazard flash when Harambe is on the roof.
 import * as THREE from 'three';
-import { STREET as S } from '../sim/rules.js?v=98da37d';
-import { makeVehicleGeos, CAR_PALETTE, TAXI_COLOR, mergeColoredGeos } from './streetprops.js?v=98da37d';
+import { STREET as S } from '../sim/rules.js?v=db918de';
+import { makeVehicleGeos, CAR_PALETTE, TAXI_COLOR, mergeColoredGeos } from './streetprops.js?v=db918de';
 const { PI, sin, min, max, exp } = Math, CAP = 40;
 
 function makeHeadlightGlowGeo(headPts) {

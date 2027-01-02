@@ -4,8 +4,8 @@
 //   3. Director fairness: how many may commit at once (the limits themselves are in rules.js).
 // Nothing here moves anybody. It returns an intent; crowd.js carries it out.
 // Every reason is written to follow a name: "Gary the DJ" + "remembered an appointment".
-import { clamp, rnd, random, pick, wrap } from './math.js?v=98da37d';
-import { MOVES, MEN, GORILLA, COOP, attackSlots, climberSlots } from './rules.js?v=98da37d';
+import { clamp, rnd, random, pick, wrap } from './math.js?v=db918de';
+import { MOVES, MEN, GORILLA, COOP, attackSlots, climberSlots } from './rules.js?v=db918de';
 const { hypot, atan2, max, min, abs, cos, sin, sqrt, PI } = Math;
 
 // share of the crowd, base nerve, and how much each role likes each idea
