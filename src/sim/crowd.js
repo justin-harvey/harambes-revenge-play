@@ -1,12 +1,12 @@
 // 100 men as bodies: carries out what mind.js decides, keeps them out of each other's pockets, and hands limp ones to Ragdolls.
 // rig: { variants: [{ joints }], matrices, row(i) } – rest joints in, bone matrices out. No graphics here.
-import { B, NB } from './skeleton.js?v=fa1484d';
-import { Ragdolls, P } from './ragdoll.js?v=fa1484d';
-import { CLIPSETS, makeAlign, fkQuats, solve } from './manpose.js?v=fa1484d';
-import { clamp, lerp, damp, rnd, random, pick, wrap, qnlerp, qframe, qrot, smooth } from './math.js?v=fa1484d';
-import { makeNames } from './names.js?v=fa1484d';
-import { Mind, Mob, assignRoles, perceive, reflex, decide, willing, chooseSide, rushCall, bestDecoy, firstName, SAY } from './mind.js?v=fa1484d';
-import { MATCH, MEN, MOVES, DIFFICULTY, COOP, CROWDS, STREET, canTrample, strikeGap } from './rules.js?v=fa1484d';
+import { B, NB } from './skeleton.js?v=8759b28';
+import { Ragdolls, P } from './ragdoll.js?v=8759b28';
+import { CLIPSETS, makeAlign, fkQuats, solve } from './manpose.js?v=8759b28';
+import { clamp, lerp, damp, rnd, random, pick, wrap, qnlerp, qframe, qrot, smooth } from './math.js?v=8759b28';
+import { makeNames } from './names.js?v=8759b28';
+import { Mind, Mob, assignRoles, perceive, reflex, decide, willing, chooseSide, rushCall, bestDecoy, firstName, SAY } from './mind.js?v=8759b28';
+import { MATCH, MEN, MOVES, DIFFICULTY, COOP, CROWDS, STREET, canTrample, strikeGap } from './rules.js?v=8759b28';
 const { hypot, atan2, sin, cos, max, min, abs, PI } = Math;
 const ATTACKING = new Set(['charge', 'flank', 'attack', 'rescue']);   // these hold an attack slot
 // men who can drop what they are doing to help a mate, and captains still in a position to give orders
@@ -26,7 +26,7 @@ export class Crowd {
   }
   // stage: a level from LEVELS in rules.js, or nothing for the clearing (everyone in a loose ring round the middle)
   reset(diff = DIFFICULTY.normal, stage = null) {
-    this.stage = stage?.door || stage?.run ? stage : null;
+    this.stage = stage?.door && !stage.beasts || stage?.run ? stage : null;   // the pit's door is the lift: no keepers
     const K = this.K, nv = this.rig.variants.length, cap = K.captain >= 0 && K.captain < nv ? K.captain : -1, pool = [...Array(nv).keys()].filter(v => v !== cap);
     const names = makeNames(this.n, this.kind), roles = assignRoles(this.n); this.men = []; this.t = this.t0 = 0; this.launch = 0; this.strikeT = 0; this.left = this.n; this.climbers = 0; this.attacking = 0; this.mob = new Mob(diff); this.seat = Array(SEATS.length).fill(-1); this.E.fill(0);
     this.squads = []; this.heldSeen = null; this.tugT = 0; this.feints = 0; this.coop = { calls: 0, rescuers: 0, orders: 0, rushes: 0, rushMen: 0, leaderless: 0, decoys: 0, boosts: 0, boosted: 0, blows: 0, behind: 0 };

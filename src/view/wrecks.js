@@ -8,9 +8,9 @@
 //   heavy front damage / wrecks vent deadpan radiator steam (white/grey smoke, NO fire).
 // When a car is wrecked its roof comes down to car.h (no attached piece stands taller than car.h), and a taxi stays unmistakably yellow.
 import * as THREE from 'three';
-import { STREET as S } from '../sim/rules.js?v=fa1484d';
-import { makeVehicleGeos, CAR_PALETTE, TAXI_COLOR } from './streetprops.js?v=fa1484d';
-import { vrnd as rnd } from '../sim/math.js?v=fa1484d';
+import { STREET as S } from '../sim/rules.js?v=8759b28';
+import { makeVehicleGeos, CAR_PALETTE, TAXI_COLOR } from './streetprops.js?v=8759b28';
+import { vrnd as rnd } from '../sim/math.js?v=8759b28';
 const { sin, cos, abs, min, max, hypot, PI, floor, exp } = Math;
 const MAX_DEBRIS = 180, KEEP_BEHIND = 60, GRAV = 14;
 const DEFORMABLE = new Set(['panel', 'roof', 'hinged', 'core']);

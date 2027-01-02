@@ -1,7 +1,7 @@
 // 3D Zoo Gorilla Exhibit for Level 1: sunken concrete enclosure, Keeper's Gate with padlock,
 // 3-stage buildable timber ramp, fractured viewing glass gallery, supply crate, rock cave & tire swing.
 import * as THREE from 'three';
-import { ZOO } from '../sim/zoo.js?v=fa1484d';
+import { ZOO } from '../sim/zoo.js?v=8759b28';
 
 const { sin, PI } = Math;
 

@@ -184,7 +184,10 @@ export const LEVELS = [
     door: { x: 0, z: 18.6, reach: 2.4, clear: 4.2 }, spawn: { x: [-13, 13], z: [-6, 15] },
     keepers: 20, keepAt: [1.6, 6], keepWake: 9, hpFloor: 60, grip: .4 },
   { id: 'street', label: 'The street', card: 'Out of the staff door and over the park wall. Then the avenue, and a hundred men who said they could stop him.', crowd: 'men', run: true, hpFloor: 60 },
-  null, null, null, null, null,
+  // level 4a: the museum basement (PIT below). The men stay upstairs: the crowd is benched, and the pit's beasts are the fight
+  { id: 'pit', label: 'The museum basement', card: 'The exhibit was closed for cleaning. The exhibit did not agree.', crowd: 'men', beasts: true, word: 'dinosaurs', hpFloor: 60,
+    start: [0, -17], drop: 8, door: { x: 0, z: 22.4, reach: 2.6, clear: 5.5 } },
+  null, null, null, null,
   // the clearing is not part of classic any more: it is the fight for daily and endless (and ?level=clearing). It sits at 9 so
   // that classic can grow (4 the museum basement, 5 the whales) without moving it
   { id: 'clearing', label: 'The clearing', card: 'Out through the staff door. Beyond the fence: a hundred men who said they could take him.', crowd: 'men', hpFloor: 60 },
@@ -244,3 +247,58 @@ export const STREET = {
   wreck: { hp: { car: 6, taxi: 6, van: 9 }, punch: 1.5, club: 2.5, thrown: 2, speed: 6, stomp: 3.5, slam: 2.5, slamR: 4.2, crash: 2, reach: .3, crush: .46, points: 250 },
   grab: { reach: 2.6, cone: .15, close: 1.3, carrySpeed: .82, speed: 22, up: 2.6, grav: 18, hitR: 2.4, dmg: 5, splashR: 4.0, splashDmg: 3, carDmg: 6 },
 };
+
+// ---- The museum basement (level 4a of classic, docs/SPEC-NYC-RUN.md). He falls through the museum floor into a round pit with a
+// few big dinosaurs who resent the company, and gets out by the service lift (the level's door).
+//   arena: the pit's radius (m). margin: how far inside the wall a beast's nose and tail stay
+//   lift: reaching the door calls the lift; it comes after call s. Once it is open he is out when he is at the door and no standing
+//     beast is within door.clear of it (a sulking one does not count). blocked: seconds between "blocked" lines
+//   beasts: who is in the pit, [kind, x, z, yaw] each (the T. rex faces him as he lands). wake: each wakes this many s into the fight
+//   blow: what his blows take off a beast: punch, club, slam (a ground slam within MOVES.slam.radius, less further out); open: times
+//     that while a beast is open (recovering from a snap, or dazed by a wall). reach: how far outside a beast's body a fist still lands
+//     (up: a belly no more than this above the fist counts, seen from above: he punches upwards into it)
+//   points: what beating each kind scores. banana: each one beaten drops a banana
+//   kinds: per beast. hp; walk, run (m/s); turn (rad/s); accel; rad: how wide it is to the others (m, round its middle); dmg: what its
+//     attack does to him (armour and difficulty count); knock: how hard it sends him (m/s), up: and how high
+//     trex: charge from a distance in [near, far] for up to charge s; wind, strike, recover: the snap's three parts (s); bite: how
+//       close his middle must be to the tip of its jaw when it closes; cd: seconds between snaps (shorter under pressure)
+//     triceratops: aim (it paws the ground, s), ram (m/s) for up to ramT s, rturn: how much it still turns while ramming; from: it rams
+//       from at least this far, when no other beast is in the way; horn: how close the horns must pass him; toss: a flick of the horns when he is closer than that (dmg, wind, strike, reach: from the tip of its nose); dazed: after hitting the wall;
+//       bump: what a rammed beast takes, and both stagger for stagger s
+//     stegosaurus: it backs its tail towards him (back, m/s) once he is within keep; swings when he is within its tail's reach, behind
+//       or beside it (side: how far round from straight behind, rad): wind, swing (s), arc (rad, the sweep)
+//     brachiosaurus: it stands outside the pit and, every [every] s, walks round the rim (at walk, giving up after give s; at least out m outside the wall, so its feet clear it) and puts its
+//       head down where he is (if its neck reaches): look (the
+//       shadow, s), dip (s), stay (s, the head on the floor: punch it and it goes back up), rise (s); bonk: how close to the head; dmg
+//   startle: a roar stops a beast for this long, and cancels what it was winding up (the T. rex roars back instead)
+//   busy: at most this many beasts wind up or attack at once (the rest wait their turn)
+//   tell: wind-ups take tell * (1 + the difficulty's react) of their time: longer warnings on easy
+//   sulk: a beaten beast walks (for up to walk s) to its own spot at the far end of the pit from the lift ([x, z] with the lift at +z),
+//     then sits down and stays there
+// pose: the shape of the motion only (no effect on the fight). A foot steps from half a stride behind its hip to half a stride ahead:
+//   at least step of the pack's stride, or stance of how far the body goes while a foot swings. swing: how long a step takes at a walk
+//   and at a run; lift: how high a foot goes (times the pack's lift); bob: the body dips this much (times the stride) while feet swing,
+//   crouch: and this much more at a run; sit: how far a sulking beast sits down (times its hip height); sway: the tail's sway.
+//   snap: the T. rex leans lean of its nod into a snap, and nods until the tip of its jaw is down at (m): his chest
+//   neck: the brachiosaurus bends each neck bone by bend (times how far down it is), the head by head, leans the body by lean, and
+//     goes down until its nose is at (m)
+export const PIT = {
+  arena: 24, margin: .6, lift: { call: 10, blocked: 2.5 },
+  beasts: [['trex', 0, 7, Math.PI], ['triceratops', -13, -2, 2.2], ['triceratops', 13, 11, -2.4], ['stegosaurus', 12, -9, -.6], ['stegosaurus', -10, 14, 2.6], ['brachiosaurus', 29, 6, -1.75]],
+  wake: [.3, 2.6],
+  blow: { punch: 2, club: 3, slam: 3, open: 2, reach: .35, up: .9 },
+  points: { trex: 2500, triceratops: 1200, stegosaurus: 900 }, banana: true,
+  kinds: {
+    trex: { hp: 30, walk: 2.4, run: 6.6, turn: 1.5, accel: 4, rad: 1.6, dmg: 16, knock: 7, up: 4,
+      near: 7, far: 15, charge: 2.2, wind: .55, strike: .22, recover: 1.6, bite: 1.5, cd: 2.2 },
+    triceratops: { hp: 18, walk: 2.2, run: 4, turn: 1.9, accel: 5, rad: 1.5, dmg: 12, knock: 9.5, up: 5.5,
+      aim: 1.1, ram: 11, ramT: 1.7, rturn: .2, from: 5, horn: 1.25, toss: { dmg: 6, wind: .4, strike: .25, reach: 1.6, knock: 5, up: 7 }, dazed: 2.6, bump: 3, stagger: 1.2, cd: 4 },
+    stegosaurus: { hp: 14, walk: 1.5, run: 2.6, turn: 1.3, accel: 3, rad: 1.1, dmg: 11, knock: 8.5, up: 3.5,
+      back: 1.1, keep: 9, side: 1.9, wind: .45, swing: .45, arc: 2.3, cd: 1.5 },
+    brachiosaurus: { walk: 4.5, turn: .8, accel: 2, every: [6, 10], give: 12, out: 3.2, look: 1.5, dip: .4, stay: 2.2, rise: 1.3, bonk: 2.1, dmg: 9, knock: 6, up: 3 },
+  },
+  startle: 1.3, sulk: { walk: 15, spots: [[0, -12], [-13, -6], [13, -6], [-8, -17], [8, -17]] }, tell: .75, busy: 2,
+  pose: { step: .2, stance: .6, swing: [.42, .26], lift: 1, bob: .03, crouch: .04, sit: .3, sway: .12, snap: { lean: .4, at: 1.3 },
+    neck: { bend: [1, .6, .3, .1], head: -.3, lean: .08, at: 1.2 } },
+};
+
