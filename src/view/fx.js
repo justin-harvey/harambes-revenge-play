@@ -1,6 +1,6 @@
 // One Points cloud for dust, dirt, wet mud and leaves, plus 3D shockwave dust rings and bananas.
 import * as THREE from 'three';
-import { vrnd as rnd } from '../sim/math.js?v=4a2126e';
+import { vrnd as rnd } from '../sim/math.js?v=5cb7b3e';
 const N = 1600;
 const RING_SLOTS = 3;
 
@@ -92,9 +92,10 @@ export class Fx {
     this.cmdIdx = 0;
   }
   emit(kind, x, y, z, vx, vy, vz, size, life, r, g, b, a) { const i = this.i = (this.i+1) % N; this.p.set([x, y, z], i*3); this.v.set([vx, vy, vz], i*3); this.c.set([r, g, b, a], i*4); this.base[i] = a; this.life[i] = this.max[i] = life; this.kind[i] = kind; this.size[i] = size; this.s[i*2] = size; this.s[i*2+1] = kind*100 + rnd(6.28); }
-  // dust, dirt and mud colours (rgb each); snow() turns them into powder, snow and slush for the glacier
+  // dust, dirt and mud colours (rgb each); snow() turns them into powder, snow and slush for the glacier; street() into grey asphalt & concrete chips
   get tint() { return this._tint || (this._tint = [.36, .27, .18, .13, .08, .045, .075, .048, .028]); }
   snow(on) { this._tint = on ? [.92, .95, 1, .80, .86, .94, .60, .68, .78] : null; }
+  street(on) { if (on) this._tint = [.62, .62, .64, .34, .34, .36, .48, .47, .45]; else this._tint = null; }
   dust(x, y, z, n, sp, size, up = .6) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = sp*rnd(.3, 1), t = rnd(.85, 1.1); this.emit(0, x+Math.cos(a)*.2, y+rnd(.15), z+Math.sin(a)*.2, Math.cos(a)*s, up*rnd(.4, 1.4), Math.sin(a)*s, size*rnd(.6, 1.3), rnd(.5, 1.3), this.tint[0]*t, this.tint[1]*t, this.tint[2]*t, rnd(.18, .42)); } }
   dirt(x, y, z, n, sp, up) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = sp*rnd(.2, 1), t = rnd(.5, 1.2); this.emit(1, x, y, z, Math.cos(a)*s, up*rnd(.4, 1.3), Math.sin(a)*s, rnd(.025, .09), rnd(.6, 1.4), this.tint[3]*t, this.tint[4]*t, this.tint[5]*t, 1); } }
   mudSplash(x, y, z, n, sp, up) { for (let k = 0; k < n; k++) { const a = rnd(6.28), s = sp*rnd(.25, 1), t = rnd(.6, 1.1); this.emit(1, x+Math.cos(a)*rnd(.35), y+rnd(.1), z+Math.sin(a)*rnd(.35), Math.cos(a)*s, up*rnd(.55, 1.35), Math.sin(a)*s, rnd(.035, .105), rnd(.55, 1.25), this.tint[6]*t, this.tint[7]*t, this.tint[8]*t, .95); } }

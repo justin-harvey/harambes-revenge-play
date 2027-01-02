@@ -1,8 +1,8 @@
 // The player. Trunk is forward kinematics, all four limbs are two-bone IK, so knuckles and feet really plant
 // while walking, and every attack is just a path for a fist.
-import { B, NB, PARENT } from './skeleton.js?v=4a2126e';
-import { clamp, lerp, damp, smooth, wrap, qeuler, qmul, qrot, qframe, qnlerp, skinMat } from './math.js?v=4a2126e';
-import { GORILLA, GAIT, MATCH, moveSpeed } from './rules.js?v=4a2126e';
+import { B, NB, PARENT } from './skeleton.js?v=5cb7b3e';
+import { clamp, lerp, damp, smooth, wrap, qeuler, qmul, qrot, qframe, qnlerp, skinMat } from './math.js?v=5cb7b3e';
+import { GORILLA, GAIT, MATCH, moveSpeed } from './rules.js?v=5cb7b3e';
 export const GS = 1.3;
 const { sin, cos, PI, abs, max, min, hypot, atan2 } = Math, TAU = PI * 2;
 const t4 = new Float32Array(4), u4 = new Float32Array(4), w4 = new Float32Array(4), v3 = new Float32Array(3), yq = new Float32Array(4);
@@ -12,7 +12,12 @@ const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], 
 const path = (u, k) => { for (let i = 1; i < k.length; i++) if (u <= k[i][0]) return mix3(k[i-1][1], k[i][1], ease(seg(u, k[i-1][0], k[i][0]))); return k[k.length-1][1]; };
 const mir = (p, s) => [p[0] * s, p[1], p[2]];
 // The gait: see GAIT in rules.js. Walking is the art team's lateral-sequence knuckle-walk; running blends into a transverse gallop.
-const { walkOff: WALK_OFF, gallopOff: GALLOP_OFF, flight: FLIGHT, reach: REACH } = GAIT;
+const { walkOff: WALK_OFF, gallopOff: GALLOP_OFF, flight: FLIGHT, reach: REACH, back: BACK } = GAIT;
+// the back's solve: BACK.rig says how [hips, withers, hump, head] move per unit of each of these; its inverse turns wanted lifts into them
+const BACK_KEYS = ['py', 'pp', 'sp', 'cp'], BACK_INV = (() => { const n = 4, A = [0, 1, 2, 3].map(r => [...BACK_KEYS.map(k => BACK.rig[k][r]), ...[0, 1, 2, 3].map(c => +(c === r))]);
+  for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r; [A[c], A[p]] = [A[p], A[c]]; const d = A[c][c]; for (let k = 0; k < 2 * n; k++) A[c][k] /= d;
+    for (let r = 0; r < n; r++) if (r !== c) { const f = A[r][c]; for (let k = 0; k < 2 * n; k++) A[r][k] -= f * A[c][k]; } }
+  return A.map(r => r.slice(n)); })();
 export const DUR = { punch: .52, club: .60, grab: .42, throw: .55, leap: 9, land: .55, shake: .85, roar: 1.9, eat: .9 };
 
 export class Gorilla {
@@ -65,15 +70,17 @@ export class Gorilla {
     T.pr += amp * (1 - gallop) * .065 * sin(ph);
     T.cr -= amp * (1 - gallop) * .045 * sin(ph);
     T.cy -= amp * (1 - gallop) * .11 * sin(ph);
-    T.py += amp * (1 - gallop) * .022 * cos(ph * 2);
     // gallop, a rocking horse: the feet push from behind his middle, tipping him nose-down until the hands land (most at .42 of the cycle);
     // the hands push from in front, tipping him back nose-up into the flight, where his front is high and all four gather under him.
     // He is lowest at the middle of each support and highest in the flight
-    const gf = (f - FLIGHT + 1) % 1, gk = amp * gallop;
-    T.py += gk * (.040 * cos(gf * TAU) + .022 * cos(gf * 2 * TAU));
-    T.pp += gk * .06 * cos((f - .42) * TAU);
-    T.sp += gk * .06 * cos((f - .95) * TAU);          // the back rounds as the feet come through, and opens out as the hands reach
-    T.cp -= gk * .035 * cos((f - .95) * TAU);
+    const gf = (f - FLIGHT + 1) % 1, gk = amp * gallop, wk = amp * (1 - gallop);
+    T.py += gk * BACK.heave * (cos(gf * TAU) + .55 * cos(gf * 2 * TAU));
+    // the back (GAIT.back): the hips, the withers and the middle of the back each have their own lift, from the limbs under them, and the
+    // pelvis height, pelvis pitch and spine pitch are solved to give all three. The back bends between his hips and his shoulders
+    const tw = 1 - WALK_OFF[0] + duty / 2, th = 1 - WALK_OFF[2] + duty / 2, [W0, W1, W2] = BACK.walk, [G0, G1, G2] = BACK.gallop, [a0, a1, a2] = BACK.at;
+    const hip = wk * W0 * cos(2 * TAU * (f - th)) + gk * G0 * cos(TAU * (f - a0)), wit = wk * W1 * cos(2 * TAU * (f - tw)) + gk * G1 * cos(TAU * (f - a1));
+    const hump = wk * W2 * cos(2 * TAU * (f - th)) + gk * G2 * cos(TAU * (f - a2)), want = [hip, wit, hump, wit * BACK.head];
+    for (let r = 0; r < 4; r++) { let v = 0; for (let k = 0; k < 4; k++) v += BACK_INV[r][k] * want[k]; T[BACK_KEYS[r]] += v; }
     T.pz += gk * .03 * sin((f - .2) * TAU);
     T.pr += gk * .025 * sin((f - .05) * TAU);         // a little roll onto the leading side
     T.hp += .05 - (T.pp + T.sp + T.cp) * lerp(.65, .95, gallop) - gallop * .04;   // the head holds the horizon

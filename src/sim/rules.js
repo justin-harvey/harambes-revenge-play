@@ -8,6 +8,15 @@ export const GAIT = {
   walkOff: [0, .50, .22, .72], gallopOff: [.60, .50, 0, .90],   // per limb (hand L, hand R, foot L, foot R): 1 - touchdown time, as a share of the stride
   flight: .92,                                                   // the middle of the gallop's flight, as a share of the stride
   reach: [.62, .62, .52, .52],                                   // a planted limb this far (model units) from its home lifts early rather than stretch
+  // the back, moving on its own rather than as one plank: [hips, withers, hump] lift in model units (x 1.3 for metres). The hips rise over the
+  // feet's support and the withers over the hands' (in the walk, twice a stride, at the middle of each support). In the gallop the hips buck up
+  // while he is on his hands (at[0]), the withers are high from the hands' push into the flight (at[1]), and the back rounds as the feet come
+  // through under him (at[2], shares of the stride) and flattens as the hands reach. heave: all of him, highest in the flight. head: the head
+  // rides this share of the withers' lift, so bending the back does not swing it
+  back: { walk: [.026, .026, .030], gallop: [.050, .055, .090], at: [.55, .85, .95], heave: .028, head: .8,
+          // not for tuning: how the skinned hips, withers, hump and head rise per unit of pelvis height, pelvis pitch, spine pitch and chest pitch,
+          // measured from the rig and its skin weights (re-measure if the gorilla's mesh or joints change)
+          rig: { py: [1, 1, 0, 1], pp: [.292, -.589, -.068, -1.201], sp: [.153, -.249, .145, -.860], cp: [.007, .079, .043, -.500] } },
 };
 export const GORILLA = {
   hp: 100, regen: .25,               // hp per second while fighting

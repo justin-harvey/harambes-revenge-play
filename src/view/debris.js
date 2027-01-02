@@ -1,13 +1,14 @@
 // 3D rigid-body dirt clods, mud chunks, and uprooted turf clumps with terrain-normal bouncing.
 import * as THREE from 'three';
-import { clamp, lerp, vrnd as rnd } from '../sim/math.js?v=4a2126e';
+import { clamp, lerp, vrnd as rnd } from '../sim/math.js?v=5cb7b3e';
 
 const { sin, cos, hypot, max, min, sqrt, exp, PI } = Math;
 
 // the glacier: packed snow, dirty snow, clear ice, grey slush
 const SNOW_PAL = [[0.62, 0.68, 0.76], [0.86, 0.90, 0.95], [0.70, 0.82, 0.92], [0.76, 0.80, 0.86]];
-// the street: chips of asphalt and kerb, and no grass (stand-in: the art team's S3 adds paper, pigeons and letters)
-const PAVE_PAL = [[0.24, 0.24, 0.26], [0.36, 0.36, 0.37], [0.55, 0.54, 0.51], [0.66, 0.64, 0.60]];
+// the street: fluttering newspapers, windblown scraps, and bursting letters (no dirt rocks or grass)
+const PAVE_PAL = [[0.84, 0.82, 0.76], [0.92, 0.90, 0.84], [0.76, 0.78, 0.82], [0.95, 0.94, 0.90]];
+const LETTER_PAL = [[0.96, 0.95, 0.91], [0.95, 0.92, 0.84], [0.89, 0.93, 0.97], [0.96, 0.89, 0.85]];
 const CLOD_PAL = [
   [0.14, 0.088, 0.052], // wet dark mud
   [0.24, 0.16, 0.095],  // rich brown loam
@@ -164,12 +165,22 @@ export class Debris {
     this.tuftMesh.receiveShadow = true;
     this.tuftMesh.frustumCulled = false;
 
+    // Flat fluttering paper / letter sheets for the NYC street (used on slams, roars, footsteps, and thrown mailboxes)
+    this.paperCap = 220;
+    this.paperGeo = new THREE.BoxGeometry(0.24, 0.008, 0.16);
+    this.paperMat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.0 });
+    this.paperMesh = new THREE.InstancedMesh(this.paperGeo, this.paperMat, this.paperCap);
+    this.paperMesh.castShadow = false;
+    this.paperMesh.receiveShadow = true;
+    this.paperMesh.frustumCulled = false;
+
     this.group = new THREE.Group();
-    this.group.add(this.clodMesh, this.tuftMesh);
+    this.group.add(this.clodMesh, this.tuftMesh, this.paperMesh);
     scene.add(this.group);
 
     this.clods = new Pool(this.clodCap, this.clodMesh);
     this.tufts = new Pool(this.tuftCap, this.tuftMesh);
+    this.papers = new Pool(this.paperCap, this.paperMesh);
 
     this._m4 = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
@@ -200,6 +211,7 @@ export class Debris {
   }
 
   initScatter() {
+    if (this.paved) return; // keep asphalt clean; street uses fluttering papers & letters
     const R = makePRNG(17);
     const p = this.clods;
     for (let i = 0; i < this.ambientCount; i++) {
@@ -234,7 +246,7 @@ export class Debris {
   }
 
   clear() {
-    for (const pool of [this.clods, this.tufts]) {
+    for (const pool of [this.clods, this.tufts, this.papers]) {
       pool.state.fill(0);
       pool.life.fill(0);
       for (let i = 0; i < pool.cap; i++) this._writeHidden(pool, i);
@@ -242,6 +254,42 @@ export class Debris {
       pool.cursor = 0;
     }
     this.initScatter();
+  }
+
+  _spawnPaper(x, y, z, vx, vy, vz, scale, isLetter = false) {
+    const p = this.papers;
+    const i = p.allocDynamic();
+    p.px[i] = x; p.py[i] = y; p.pz[i] = z;
+    p.vx[i] = vx; p.vy[i] = vy; p.vz[i] = vz;
+    p.rx[i] = rnd(PI * 2); p.ry[i] = rnd(PI * 2); p.rz[i] = rnd(PI * 2);
+    p.wx[i] = rnd(-6, 6); p.wy[i] = rnd(-5, 5); p.wz[i] = rnd(-6, 6);
+    p.sx[i] = scale * (isLetter ? 0.95 : rnd(1.0, 1.8));
+    p.sy[i] = 1.0;
+    p.sz[i] = scale * (isLetter ? 0.72 : rnd(1.0, 1.6));
+    p.rest[i] = 0.05; p.wet[i] = 0;
+    const pal = isLetter ? LETTER_PAL[(rnd(LETTER_PAL.length) | 0)] : PAVE_PAL[(rnd(PAVE_PAL.length) | 0)];
+    this._c.setRGB(pal[0], pal[1], pal[2]);
+    p.mesh.setColorAt(i, this._c);
+    if (p.mesh.instanceColor) p.mesh.instanceColor.needsUpdate = true;
+    const life = rnd(4.5, 9.0);
+    p.life[i] = p.maxLife[i] = life;
+    p.state[i] = 1;
+    this._writeMatrix(p, i, 1);
+    p.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  burstPapers(x, y, z, count = 18, speed = 5.5, up = 4.2) {
+    for (let k = 0; k < count; k++) {
+      const a = rnd(PI * 2), sp = speed * rnd(0.35, 1.15);
+      this._spawnPaper(x + rnd(-0.6, 0.6), y + rnd(0.1, 0.6), z + rnd(-0.6, 0.6), sin(a) * sp, up * rnd(0.45, 1.2), cos(a) * sp, rnd(0.9, 1.3), false);
+    }
+  }
+
+  burstLetters(x, y, z, count = 36) {
+    for (let k = 0; k < count; k++) {
+      const a = rnd(PI * 2), sp = rnd(2.2, 7.2);
+      this._spawnPaper(x + rnd(-0.3, 0.3), y + rnd(0.2, 0.7), z + rnd(-0.3, 0.3), sin(a) * sp, rnd(2.8, 6.8), cos(a) * sp, 1.0, true);
+    }
   }
 
   _spawnClod(x, y, z, vx, vy, vz, size, wet, mud) {
@@ -495,5 +543,47 @@ export class Debris {
     if (dt <= 0) return;
     this._stepPool(this.clods, dt, false);
     this._stepPool(this.tufts, dt, true);
+    this._stepPapers(dt);
+  }
+
+  _stepPapers(dt) {
+    const p = this.papers;
+    let dirty = false;
+    const drag = exp(-2.2 * dt);
+    for (let i = 0; i < p.cap; i++) {
+      const st = p.state[i];
+      if (st === 0) continue;
+      p.life[i] -= dt;
+      if (p.life[i] <= 0) {
+        p.state[i] = 0;
+        this._writeHidden(p, i);
+        dirty = true;
+        continue;
+      }
+      if (st === 1) {
+        // Gentle fluttering fall with side-to-side drift
+        p.vy[i] -= 4.2 * dt;
+        if (p.vy[i] < -1.35) p.vy[i] = -1.35;
+        p.vx[i] = p.vx[i] * drag + sin(p.life[i] * 5.0 + i) * dt * 2.2;
+        p.vz[i] = p.vz[i] * drag + cos(p.life[i] * 4.3 + i) * dt * 2.2;
+        p.px[i] += p.vx[i] * dt;
+        p.py[i] += p.vy[i] * dt;
+        p.pz[i] += p.vz[i] * dt;
+        p.rx[i] += p.wx[i] * dt;
+        p.ry[i] += p.wy[i] * dt;
+        p.rz[i] += p.wz[i] * dt;
+        const gh = this.world.heightAt(p.px[i], p.pz[i]) + 0.025;
+        if (p.py[i] <= gh) {
+          p.py[i] = gh;
+          p.vx[i] = p.vy[i] = p.vz[i] = 0;
+          p.rx[i] = p.rz[i] = 0;
+          p.state[i] = 2;
+        }
+      }
+      const mul = p.life[i] < 1.2 ? p.life[i] / 1.2 : 1;
+      this._writeMatrix(p, i, mul);
+      dirty = true;
+    }
+    if (dirty) p.mesh.instanceMatrix.needsUpdate = true;
   }
 }
